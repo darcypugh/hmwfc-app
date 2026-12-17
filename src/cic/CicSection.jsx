@@ -285,8 +285,14 @@ function MeterImport({ db, meterDays, canEdit, user }) {
 }
 
 // ── Energy: calculate, review, invoice ──────────────────────────────────────
-const monthStart = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-const monthEnd = (d) => E.dayKey(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+// Supplier billing cycles run from day N of one month to day N-1 of the next (Valda electricity: 11th to 10th).
+function cycleFor(cycleDay, back = 0, today = new Date()) {
+  const cd = Math.min(28, Math.max(1, +cycleDay || 1));
+  let end = today.getDate() >= cd ? new Date(today.getFullYear(), today.getMonth(), cd - 1) : new Date(today.getFullYear(), today.getMonth() - 1, cd - 1);
+  end = new Date(end.getFullYear(), end.getMonth() - back, end.getDate());
+  const from = new Date(end.getFullYear(), end.getMonth() - 1, cd);
+  return { from: E.dayKey(from), to: E.dayKey(end) };
+}
 
 function InvoiceView({ inv, onCsv }) {
   return (
@@ -314,11 +320,13 @@ function download(name, text) {
   a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = name; a.click();
 }
 
-function Energy({ db, user, role, meter, cal, fixtures, bills }) {
+function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   const canEdit = role === "admin" || role === "finance";
-  const today = new Date(); const prev = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-  const [from, setFrom] = useState(monthStart(prev));
-  const [to, setTo] = useState(monthEnd(prev));
+  const [cycleDay, setCycleDay] = useState(11);
+  const [from, setFrom] = useState(cycleFor(11).from);
+  const [to, setTo] = useState(cycleFor(11).to);
+  const [stChanges, setStChanges] = useState([]);
+  const [prefilled, setPrefilled] = useState(false);
   const [rates, setRates] = useState([{ start: "00:00", end: "24:00", pence: "" }]);
   const [standing, setStanding] = useState("");
   const [vat, setVat] = useState("20");
@@ -332,6 +340,23 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
   const [res, setRes] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [supplierBill, setSupplierBill] = useState("");
+
+  // Prefill from the saved defaults (once)
+  useEffect(() => {
+    if (prefilled || !settings) return;
+    setPrefilled(true);
+    if (settings.cycleDay) { setCycleDay(settings.cycleDay); const c = cycleFor(settings.cycleDay); setFrom(c.from); setTo(c.to); }
+    if (settings.standing != null) setStanding(String(settings.standing));
+    if (settings.vat != null) setVat(String(settings.vat));
+    if (settings.levy != null) setLevy(String(settings.levy));
+    if (settings.grace != null) setGrace(String(settings.grace));
+    if (settings.rates && settings.rates.length) setRates(toArr(settings.rates).map((r) => ({ start: r.start, end: r.end, pence: String(r.pence) })));
+    if (settings.standingChanges) setStChanges(toArr(settings.standingChanges).map((c) => ({ from: c.from, pence: String(c.pence) })));
+  }, [settings, prefilled]);
+  const saveDefaults = async () => {
+    await set(ref(db, "cic/settings/energy"), { cycleDay: +cycleDay || 11, standing: +standing || 0, vat: +vat || 0, levy: +levy || 0, grace: +grace || 0, rates: rates.map((r) => ({ start: r.start, end: r.end, pence: +r.pence || 0 })), standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), savedBy: user.email, savedAt: Date.now() });
+    alert("Saved. These will be filled in for you next time.");
+  };
 
   const meterDays = useMemo(() => Object.keys(meter).sort(), [meter]);
   const fullCal = useMemo(() => ({
@@ -348,18 +373,19 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
     base: baseUsed != null ? baseUsed : baseMap,
     loads: { p1: loadOv.p1 !== "" ? +loadOv.p1 : measured.p1?.load ?? 0, p2: loadOv.p2 !== "" ? +loadOv.p2 : measured.p2?.load ?? 0 },
     rates: rates.map((r) => ({ ...r, pence: +r.pence || 0 })),
-    standingPencePerDay: +standing || 0, vatPct: +vat || 0, levyPence: +levy || 0, confirmed,
+    standingPencePerDay: +standing || 0, standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), vatPct: +vat || 0, levyPence: +levy || 0, confirmed,
   });
 
   const calc = () => {
     const days = E.listDays(from, to);
     if (!days.some((k) => meter[k])) return alert("No meter data for that period.");
-    if (!rates.some((r) => +r.pence > 0)) return alert("Enter the unit rate from the supplier bill (pence per kWh).");
+    const noPrice = !rates.some((r) => +r.pence > 0);
+    if (noPrice && !res && !window.confirm("No unit rate entered. Calculate usage in kWh only? You can add the rates later and press Calculate again to produce the invoice.")) return;
     if (baseUsed == null && !periodMonths.every((m) => baseMap[m] != null)) return alert("Not enough overnight readings to estimate the always-on load. Enter it manually.");
     const p = params();
     if (!p.loads.p1 && !p.loads.p2) return alert("Floodlight loads could not be measured from clean sessions. Enter them manually or add Hemsworth training sessions to the calendars.");
     const r = E.allocate(meterWithKeys(meter), fullCal, p);
-    setRes({ r, p, inv: E.buildInvoice(r, p, "jf") });
+    setRes({ r, p, noPrice, inv: E.buildInvoice(r, p, "jf") });
   };
   const meterWithKeys = (m) => { const o = {}; for (const k of Object.keys(m)) o[k] = m[k]; return o; };
 
@@ -395,6 +421,10 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
         <div style={C.card}>
           <h3 style={C.h}>2 · Bill period and supplier rates</h3>
           <div style={C.muted}>Take the rates from the CIC's supplier bill. They are saved with the invoice, so later rate changes never alter an old invoice. Gas and water are not calculated yet: record them as manual bills in the ledger when that tab arrives.</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
+            <Field label="Supplier cycle starts on day"><input style={{ ...C.input, width: 70 }} inputMode="numeric" value={cycleDay} onChange={(e) => setCycleDay(e.target.value)} /></Field>
+            {[0, 1, 2, 3].map((b) => { const c = cycleFor(cycleDay, b); return <button key={b} style={{ ...ghost, background: from === c.from && to === c.to ? "#347ebf" : "#ffffff11", color: from === c.from && to === c.to ? "#fff" : "#aabbcc" }} onClick={() => { setFrom(c.from); setTo(c.to); }}>{c.from} to {c.to}</button>; })}
+          </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
             <Field label="Period from"><input type="date" style={C.input} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
             <Field label="Period to"><input type="date" style={C.input} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
@@ -415,6 +445,16 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
             </div>
           ))}
           <button style={ghost} onClick={() => setRates([...rates, { start: "00:00", end: "07:00", pence: "" }])}>+ Add a rate band (e.g. night rate)</button>
+          <label style={{ ...C.label, marginTop: 14 }}>Standing charge changes part way through the period (optional)</label>
+          {stChanges.map((c, i) => (
+            <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
+              <span style={C.muted}>From</span><input type="date" style={{ ...C.input, width: 150 }} value={c.from} onChange={(e) => setStChanges(stChanges.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} />
+              <input style={{ ...C.input, width: 110 }} inputMode="decimal" placeholder="p/day" value={c.pence} onChange={(e) => setStChanges(stChanges.map((x, j) => (j === i ? { ...x, pence: e.target.value } : x)))} />
+              <button style={danger} onClick={() => setStChanges(stChanges.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+          <button style={ghost} onClick={() => setStChanges([...stChanges, { from: "", pence: "" }])}>+ Add a standing charge change</button>
+          <div style={{ marginTop: 14 }}><button style={ghost} onClick={saveDefaults}>💾 Remember cycle, rates and VAT as defaults</button></div>
 
           <h3 style={{ ...C.h, marginTop: 18 }}>Measured loads (from the meter)</h3>
           <div style={C.muted}>Always-on load is the quietest quarter of overnight readings each month. Floodlight loads are the typical rise during clean sessions (one pitch only, building not booked by Just Football).</div>
@@ -435,12 +475,12 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
           <div style={C.card}>
             <h3 style={C.h}>3 · Who used what ({res.r.params.from} to {res.r.params.to})</h3>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead><tr><th style={C.th}>WHO</th><th style={{ ...C.th, textAlign: "right" }}>kWh</th><th style={{ ...C.th, textAlign: "right" }}>USAGE £</th><th style={{ ...C.th, textAlign: "right" }}>STANDING £</th><th style={{ ...C.th, textAlign: "right" }}>TOTAL £</th><th style={C.th}>TREATMENT</th></tr></thead>
+              <thead><tr><th style={C.th}>WHO</th><th style={{ ...C.th, textAlign: "right" }}>kWh</th><th style={{ ...C.th, textAlign: "right" }}>SHARE</th><th style={{ ...C.th, textAlign: "right" }}>USAGE £</th><th style={{ ...C.th, textAlign: "right" }}>STANDING £</th><th style={{ ...C.th, textAlign: "right" }}>TOTAL £</th><th style={C.th}>TREATMENT</th></tr></thead>
               <tbody>
                 {[["jf", "Invoiced"], ["hmw", "Tracked, covered by CIC"], ["cic", "CIC (always-on and own use)"]].map(([w, t]) => (
-                  <tr key={w}><td style={C.td}>{WHO[w]}</td><td style={{ ...C.td, textAlign: "right" }}>{kwhf(res.r.kwh[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(res.r.cost[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(res.r.standing[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(res.r.cost[w] + res.r.standing[w])}</td><td style={C.td}>{t}</td></tr>
+                  <tr key={w}><td style={C.td}>{WHO[w]}</td><td style={{ ...C.td, textAlign: "right" }}>{kwhf(res.r.kwh[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{res.r.kwh.total ? ((res.r.kwh[w] / res.r.kwh.total) * 100).toFixed(1) : "0.0"}%</td><td style={{ ...C.td, textAlign: "right" }}>{res.noPrice ? "–" : gbp(res.r.cost[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(res.r.standing[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(res.r.cost[w] + res.r.standing[w])}</td><td style={C.td}>{t}</td></tr>
                 ))}
-                <tr><td style={{ ...C.td, fontWeight: 700 }}>Total</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{kwhf(res.r.kwh.total)}</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.cost.total)}</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.standing.total)}</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.cost.total + res.r.standing.total)}</td><td style={C.td} /></tr>
+                <tr><td style={{ ...C.td, fontWeight: 700 }}>Total</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{kwhf(res.r.kwh.total)}</td><td style={C.td} /><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.cost.total)}</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.standing.total)}</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.cost.total + res.r.standing.total)}</td><td style={C.td} /></tr>
               </tbody>
             </table>
             {res.r.missing > 0 && <div style={{ ...C.muted, color: "#f59e0b", marginTop: 8 }}>⚠ {res.r.missing} half hours in this period have no meter reading and are not included.</div>}
@@ -467,8 +507,8 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
 
           <div style={C.card}>
             <h3 style={C.h}>5 · Invoice to Just Football (draft)</h3>
-            <InvoiceView inv={res.inv} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(res.inv))} />
-            {canEdit && <div style={{ marginTop: 12 }}><button style={primary} onClick={saveDraft}>💾 Save as draft</button>{openId && <span style={{ ...C.muted, marginLeft: 10 }}>Saved. Approve it below.</span>}</div>}
+            {res.noPrice ? <div style={{ ...C.muted, color: "#f59e0b" }}>No unit rate entered yet, so there is no invoice. Just Football used {kwhf(res.r.kwh.jf)} kWh ({res.r.kwh.total ? ((res.r.kwh.jf / res.r.kwh.total) * 100).toFixed(1) : 0}% of the total). Enter the rates above and press Calculate to produce the invoice.</div> : <InvoiceView inv={res.inv} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(res.inv))} />}
+            {canEdit && !res.noPrice && <div style={{ marginTop: 12 }}><button style={primary} onClick={saveDraft}>💾 Save as draft</button>{openId && <span style={{ ...C.muted, marginLeft: 10 }}>Saved. Approve it below.</span>}</div>}
           </div>
         </>
       )}
@@ -544,6 +584,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
   const [cal, setCal] = useState({});
   const [bills, setBills] = useState({});
   const [access, setAccess] = useState({});
+  const [settings, setSettings] = useState(null);
   const canData = role === "admin" || role === "finance";
 
   useEffect(() => {
@@ -552,6 +593,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
       sub(db, "cic/meter", (v) => { const o = {}; if (v) for (const k of Object.keys(v)) o[k] = norm48(v[k]); setMeter(o); }),
       sub(db, "cic/calendars", (v) => setCal(v || {})),
       sub(db, "cic/bills", (v) => setBills(v || {})),
+      sub(db, "cic/settings/energy", (v) => setSettings(v || {})),
     ];
     if (role === "admin") u.push(sub(db, "cicAccess", (v) => setAccess(v || {})));
     return () => u.forEach((f) => f());
@@ -570,7 +612,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
         {tabs.map((s) => <button key={s} onClick={() => setTab(s)} style={{ ...C.btn, borderRadius: 0, borderBottom: tab === s ? "2px solid #347ebf" : "2px solid transparent", color: tab === s ? "#347ebf" : "#8899bb", background: "none", padding: "12px 16px" }}>{s}</button>)}
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 24, paddingBottom: 80 }}>
-        {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} />}
+        {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} settings={settings} />}
         {tab === "Calendars" && <Calendars db={db} cal={cal} canEdit={role === "admin"} fixtures={fixtures} user={user} />}
         {tab === "Access" && role === "admin" && <Access db={db} access={access} user={user} />}
         {tab === "Checks" && <div style={C.card}><h3 style={C.h}>Compliance checks</h3><div style={C.muted}>Coming next: due dates, alerts and sign-off for weekly, monthly and yearly checks.</div></div>}
