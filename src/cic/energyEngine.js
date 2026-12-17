@@ -233,7 +233,13 @@ function run(meter, cal, params, windows) {
       const kwh = arr ? arr[i] : null;
       if (typeof kwh !== "number") { missing++; continue; }
       const s = slotStart(k, i), e = s + HALF;
-      const act = (cal2) => (S[cal2][k] || []).filter((x) => s < x.endMs + grace && e > x.startMs - grace);
+      // Bookings that touch this half hour. A booking that really covers the slot wins; the grace window only
+      // applies when nothing is actually booked in the slot (so back-to-back bookings hand over cleanly).
+      const act = (cal2) => {
+        const all = S[cal2][k] || [];
+        const exact = all.filter((x) => s < x.endMs && e > x.startMs);
+        return exact.length ? exact : all.filter((x) => s < x.endMs + grace && e > x.startMs - grace);
+      };
       const base = Math.min(kwh, baseFor(k));
       const rec = { ms: s, day: k, i, kwh, jf: 0, hmw: 0, cic: base, parts: [{ who: "cic", cal: "base", kwh: base }] };
       let rem = kwh - base;
