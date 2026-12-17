@@ -45,76 +45,172 @@ function fixtureEntries(fixtures) {
 function Field({ label, children, w }) { return <div style={{ flex: w || 1, minWidth: 90 }}><label style={C.label}>{label}</label>{children}</div>; }
 
 // ── Calendars ────────────────────────────────────────────────────────────────
-function Calendars({ db, cal, canEdit, fixtures, user }) {
-  const blank = { who: "jf", kind: "recurring", days: [], start: "18:00", end: "20:00", from: "", to: "", date: "", note: "" };
-  const [form, setForm] = useState({ p1: { ...blank }, p2: { ...blank, who: "hmw" }, bld: { ...blank, start: "09:00", end: "15:00", days: [1, 2, 3, 4, 5] } });
-  const fx = useMemo(() => fixtureEntries(fixtures), [fixtures]);
-  const upd = (c, k, v) => setForm((f) => ({ ...f, [c]: { ...f[c], [k]: v } }));
+const WCOL = { jf: "#ef4444", hmw: "#3b82f6", cic: "#10b981" };
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-  const add = async (c) => {
-    const f = form[c]; const id = uid();
-    const e = { id, who: f.who, start: f.start, end: f.end, note: f.note, addedBy: user.email };
-    if (f.kind === "recurring") { if (!f.days.length) return alert("Pick at least one day."); e.days = f.days; if (f.from) e.from = f.from; if (f.to) e.to = f.to; }
-    else { if (!f.date) return alert("Pick a date."); e.date = f.date; if (f.kind === "cancel") { e.cancel = true; } }
-    if (f.start >= f.end) return alert("End time must be after the start time.");
-    await set(ref(db, `cic/calendars/${c}/${id}`), e);
-    push(ref(db, "cic/audit"), { at: Date.now(), by: user.email, action: `calendar ${c} add`, detail: e });
+function Calendars({ db, cal, canEdit, fixtures, user }) {
+  const [c, setC] = useState("p1");
+  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [who, setWho] = useState("jf");
+  const [start, setStart] = useState("18:00");
+  const [end, setEnd] = useState("20:00");
+  const [days, setDays] = useState([0, 1, 2, 3, 4, 5, 6]);
+  const [note, setNote] = useState("");
+  const [r1, setR1] = useState(null);
+  const [r2, setR2] = useState(null);
+  const [sel, setSel] = useState(null);
+  const fx = useMemo(() => fixtureEntries(fixtures), [fixtures]);
+  const entries = useMemo(() => [...toArr(cal[c]), ...(c === "p2" ? fx : [])], [cal, c, fx]);
+  const y = month.getFullYear(), m = month.getMonth();
+  const firstKey = E.dayKey(month), lastKey = E.dayKey(new Date(y, m + 1, 0));
+  const sessionsByDay = useMemo(() => {
+    const by = {};
+    for (const s of E.expandSessions(entries, firstKey, lastKey)) (by[s.day] || (by[s.day] = [])).push(s);
+    for (const k of Object.keys(by)) by[k].sort((a, b) => a.startMs - b.startMs);
+    return by;
+  }, [entries, firstKey, lastKey]);
+
+  const lead = (month.getDay() + 6) % 7; // Monday first
+  const nDays = new Date(y, m + 1, 0).getDate();
+  const cells = [...Array(lead).fill(null), ...Array.from({ length: nDays }, (_, i) => E.dayKey(new Date(y, m, i + 1)))];
+  while (cells.length % 7) cells.push(null);
+  const weeks = []; for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+
+  const to = r2 || r1;
+  const inRange = (k) => r1 && k >= r1 && k <= to;
+  const onDay = (k) => {
+    setSel(k);
+    if (!canEdit) return;
+    if (!r1 || r2) { setR1(k); setR2(null); }
+    else if (k < r1) { setR2(r1); setR1(k); }
+    else setR2(k);
   };
-  const del = async (c, e) => {
-    if (!window.confirm("Remove this entry?")) return;
-    await set(ref(db, `cic/calendars/${c}/${e.id}`), null);
-    push(ref(db, "cic/audit"), { at: Date.now(), by: user.email, action: `calendar ${c} remove`, detail: e });
+  const pickWeek = (w) => { const ks = w.filter(Boolean); setR1(ks[0]); setR2(ks[ks.length - 1]); setSel(ks[0]); };
+  const pickMonth = () => { setR1(firstKey); setR2(lastKey); };
+  const shift = (n) => { setMonth(new Date(y, m + n, 1)); };
+
+  const draft = () => {
+    if (!r1) return null;
+    const id = "new";
+    return r1 === to ? { id, who, date: r1, start, end } : { id, who, days, from: r1, to, start, end };
   };
+  const preview = useMemo(() => { const d = draft(); return d && start < end && days.length ? E.expandSessions([d], r1, to) : []; }, [r1, r2, who, start, end, days]); // eslint-disable-line
+
+  const audit = (action, detail) => push(ref(db, "cic/audit"), { at: Date.now(), by: user.email, action, detail });
+  const book = async () => {
+    if (!r1) return alert("Click a start date on the calendar, then an end date (click the same day twice for one day).");
+    if (start >= end) return alert("The end time must be after the start time.");
+    if (r1 !== to && !days.length) return alert("Pick at least one weekday.");
+    const e = { ...draft(), id: uid(), note, addedBy: user.email };
+    const existing = E.expandSessions(entries, r1, to);
+    const clashes = preview.filter((n) => existing.some((o) => o.day === n.day && o.who !== n.who && o.startMs < n.endMs && o.endMs > n.startMs)).length;
+    const msg = `Book ${preview.length} session${preview.length === 1 ? "" : "s"} for ${WHO[who]} on ${CALS.find((x) => x[0] === c)[1]}?` + (clashes ? `\n\n${clashes} of them overlap bookings by someone else. Overlaps on the same calendar are split equally and flagged for review.` : "");
+    if (!window.confirm(msg)) return;
+    await set(ref(db, `cic/calendars/${c}/${e.id}`), e);
+    audit(`calendar ${c} add`, e);
+    setR1(null); setR2(null); setNote("");
+  };
+  const removeEntry = async (id) => {
+    const e = toArr(cal[c]).find((x) => x.id === id);
+    if (!e || !window.confirm(e.date ? "Delete this booking?" : "Delete this whole recurring booking, for every day it covers?")) return;
+    await set(ref(db, `cic/calendars/${c}/${id}`), null); audit(`calendar ${c} remove`, e);
+  };
+  const cancelDay = async (s) => {
+    const e = { id: uid(), cancel: true, date: s.day, start: hm2(s.startMs), end: hm2(s.endMs), addedBy: user.email, note: "Cancelled" };
+    await set(ref(db, `cic/calendars/${c}/${e.id}`), e); audit(`calendar ${c} cancel day`, e);
+  };
+  const hm2 = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const selSessions = sel ? sessionsByDay[sel] || [] : [];
+  const selCancels = sel ? toArr(cal[c]).filter((x) => x.cancel && x.date === sel) : [];
+  const todayKey = E.dayKey(new Date());
+  const chip = (on, col) => ({ ...ghost, padding: "6px 12px", background: on ? col || "#347ebf" : "#ffffff11", color: on ? "#fff" : "#aabbcc" });
 
   return (
     <div>
-      <div style={C.card}><div style={C.muted}>The calendars say <b>who</b> is responsible for each period. The meter says <b>how much</b>. Home fixtures from the app are added to Pitch Two automatically as Hemsworth sessions (kick-off minus 1 hour to plus 2 hours). The CIC never needs a weekday booking.</div></div>
-      {CALS.map(([c, title]) => {
-        const entries = toArr(cal[c]).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.start || "").localeCompare(b.start || ""));
-        const f = form[c];
-        return (
-          <div key={c} style={C.card}>
-            <h3 style={C.h}>{title}</h3>
-            <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 12 }}>
-              <thead><tr><th style={C.th}>WHO</th><th style={C.th}>WHEN</th><th style={C.th}>TIME</th><th style={C.th}>NOTE</th><th style={C.th} /></tr></thead>
-              <tbody>
-                {entries.length === 0 && <tr><td style={C.td} colSpan={5}>Nothing booked yet.</td></tr>}
-                {entries.map((e) => (
-                  <tr key={e.id}>
-                    <td style={C.td}>{e.cancel ? "❌ Cancel" : WHO[e.who]}</td>
-                    <td style={C.td}>{e.date ? e.date : (e.days || []).map((d) => DAYS[d]).join(" ") + (e.from || e.to ? ` (${e.from || "…"} → ${e.to || "…"})` : "")}</td>
-                    <td style={C.td}>{e.start}–{e.end}</td>
-                    <td style={C.td}>{e.note}</td>
-                    <td style={C.td}>{canEdit && <button style={danger} onClick={() => del(c, e)}>✕</button>}</td>
-                  </tr>
-                ))}
-                {c === "p2" && fx.length > 0 && <tr><td style={{ ...C.td, color: "#8899bb" }} colSpan={5}>+ {fx.length} home fixtures added automatically from the Fixtures list (Hemsworth)</td></tr>}
-              </tbody>
-            </table>
-            {canEdit && (
-              <div style={{ borderTop: "1px solid #ffffff0f", paddingTop: 12 }}>
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-                  <Field label="Type"><select style={C.input} value={f.kind} onChange={(e) => upd(c, "kind", e.target.value)}><option value="recurring">Weekly</option><option value="once">One-off</option><option value="cancel">Cancel a day</option></select></Field>
-                  {f.kind !== "cancel" && <Field label="Who"><select style={C.input} value={f.who} onChange={(e) => upd(c, "who", e.target.value)}>{Object.entries(WHO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>}
-                  <Field label="From time"><input type="time" style={C.input} value={f.start} onChange={(e) => upd(c, "start", e.target.value)} /></Field>
-                  <Field label="To time"><input type="time" style={C.input} value={f.end} onChange={(e) => upd(c, "end", e.target.value)} /></Field>
-                  {f.kind === "recurring" ? (<>
-                    <Field label="Starts (optional)"><input type="date" style={C.input} value={f.from} onChange={(e) => upd(c, "from", e.target.value)} /></Field>
-                    <Field label="Ends (optional)"><input type="date" style={C.input} value={f.to} onChange={(e) => upd(c, "to", e.target.value)} /></Field>
-                  </>) : <Field label="Date"><input type="date" style={C.input} value={f.date} onChange={(e) => upd(c, "date", e.target.value)} /></Field>}
-                  <Field label="Note" w={2}><input style={C.input} value={f.note} onChange={(e) => upd(c, "note", e.target.value)} placeholder="Optional" /></Field>
-                </div>
-                {f.kind === "recurring" && (
-                  <div style={{ display: "flex", gap: 6, margin: "10px 0", flexWrap: "wrap" }}>
-                    {DAYS.map((d, i) => { const on = f.days.includes(i); return <button key={d} onClick={() => upd(c, "days", on ? f.days.filter((x) => x !== i) : [...f.days, i])} style={{ ...ghost, padding: "6px 12px", background: on ? "#347ebf" : "#ffffff11", color: on ? "#fff" : "#aabbcc" }}>{d}</button>; })}
-                  </div>
-                )}
-                <button style={{ ...primary, marginTop: 8 }} onClick={() => add(c)}>+ Add to {title}</button>
-              </div>
-            )}
+      <div style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
+        {CALS.map(([k, t]) => <button key={k} onClick={() => { setC(k); setR1(null); setR2(null); setSel(null); }} style={chip(c === k)}>{t}</button>)}
+      </div>
+
+      <div style={C.card}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
+          <button style={ghost} onClick={() => shift(-1)}>◀</button>
+          <div style={{ ...C.h, margin: 0, minWidth: 150, textAlign: "center" }}>{MONTHS[m]} {y}</div>
+          <button style={ghost} onClick={() => shift(1)}>▶</button>
+          <button style={ghost} onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 12, fontSize: 12, color: "#aabbcc" }}>
+            {Object.entries(WHO).map(([k, v]) => <span key={k}><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: WCOL[k], marginRight: 5 }} />{v}</span>)}
           </div>
-        );
-      })}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "34px repeat(7, 1fr)", gap: 3 }}>
+          <div />
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} style={{ ...C.th, textAlign: "center", padding: "4px 0", border: "none" }}>{d.toUpperCase()}</div>)}
+          {weeks.map((w, wi) => (
+            <div key={wi} style={{ display: "contents" }}>
+              {canEdit ? <button title="Select this whole week" onClick={() => pickWeek(w)} style={{ ...ghost, padding: 0, fontSize: 10, minHeight: 64 }}>WK</button> : <div />}
+              {w.map((k, di) => {
+                if (!k) return <div key={di} style={{ minHeight: 64 }} />;
+                const ss = sessionsByDay[k] || []; const on = inRange(k);
+                return (
+                  <div key={di} onClick={() => onDay(k)} style={{ minHeight: 64, background: on ? "#347ebf33" : "#0d0c22", border: k === sel ? "1px solid #fff" : on ? "1px solid #347ebf" : k === todayKey ? "1px solid #f59e0b88" : "1px solid #ffffff10", borderRadius: 6, padding: 3, cursor: "pointer", overflow: "hidden" }}>
+                    <div style={{ fontSize: 11, color: k === todayKey ? "#f59e0b" : "#8899bb", fontWeight: 700, marginBottom: 2 }}>{+k.slice(8)}</div>
+                    {ss.slice(0, 3).map((s, i) => <div key={i} style={{ background: WCOL[s.who], color: "#fff", fontSize: 9, borderRadius: 3, padding: "1px 3px", marginBottom: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{hm2(s.startMs)}–{hm2(s.endMs)}</div>)}
+                    {ss.length > 3 && <div style={{ fontSize: 9, color: "#8899bb" }}>+{ss.length - 3} more</div>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        {c === "p2" && fx.length > 0 && <div style={{ ...C.muted, marginTop: 8 }}>Home fixtures are added to Pitch Two automatically as Hemsworth sessions (kick-off minus 1 hour to plus 2 hours). Edit them in the Fixtures list.</div>}
+      </div>
+
+      {canEdit && (
+        <div style={C.card}>
+          <h3 style={C.h}>Book on {CALS.find((x) => x[0] === c)[1]}</h3>
+          <div style={C.muted}>1. Pick who. 2. Click a start date, then an end date on the calendar (click one day twice for a single day, or use WK for a whole week or the button below for the whole month). 3. Set the times and days. 4. Book.</div>
+          <div style={{ display: "flex", gap: 8, margin: "12px 0", flexWrap: "wrap" }}>
+            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => setWho(k)} style={{ ...chip(who === k, WCOL[k]), border: `2px solid ${WCOL[k]}` }}>{v}</button>)}
+            <button style={ghost} onClick={pickMonth}>Select whole month</button>
+          </div>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <Field label="From time"><input type="time" style={C.input} value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+            <Field label="To time"><input type="time" style={C.input} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+            <Field label="Note" w={2}><input style={C.input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
+          </div>
+          <div style={{ display: "flex", gap: 6, margin: "10px 0", flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ ...C.label, margin: "0 6px 0 0" }}>Days</span>
+            {[1, 2, 3, 4, 5, 6, 0].map((i) => { const on = days.includes(i); return <button key={i} onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i])} style={chip(on)}>{DAYS[i]}</button>; })}
+            <button style={ghost} onClick={() => setDays([1, 2, 3, 4, 5])}>Mon–Fri</button>
+            <button style={ghost} onClick={() => setDays([0, 1, 2, 3, 4, 5, 6])}>Every day</button>
+          </div>
+          <div style={{ ...C.muted, marginBottom: 10 }}>{r1 ? `${r1}${to !== r1 ? " to " + to : ""} · ${WHO[who]} · ${start}–${end}${to !== r1 ? " · " + days.map((d) => DAYS[d]).join(" ") : ""} → ${preview.length} session${preview.length === 1 ? "" : "s"}` : "No dates picked yet."}</div>
+          <button style={primary} onClick={book}>+ Book</button>
+          {r1 && <button style={{ ...ghost, marginLeft: 8 }} onClick={() => { setR1(null); setR2(null); }}>Clear dates</button>}
+        </div>
+      )}
+
+      {sel && (
+        <div style={C.card}>
+          <h3 style={C.h}>{sel}</h3>
+          {selSessions.length === 0 && <div style={C.muted}>Nothing booked on this day.</div>}
+          {selSessions.map((s, i) => {
+            const isFx = String(s.id).startsWith("fx");
+            const src = toArr(cal[c]).find((x) => x.id === s.id);
+            return (
+              <div key={i} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderBottom: "1px solid #ffffff0f", flexWrap: "wrap" }}>
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: WCOL[s.who] }} />
+                <span style={{ color: "#fff", fontSize: 13 }}>{WHO[s.who]} · {hm2(s.startMs)}–{hm2(s.endMs)}</span>
+                <span style={{ ...C.muted, flex: 1 }}>{s.note}{src && !src.date ? " (part of a recurring booking)" : ""}{isFx ? " (home fixture)" : ""}</span>
+                {canEdit && !isFx && src && (src.date ? <button style={danger} onClick={() => removeEntry(s.id)}>Delete</button> : <>
+                  <button style={ghost} onClick={() => cancelDay(s)}>Cancel this day only</button>
+                  <button style={danger} onClick={() => removeEntry(s.id)}>Delete whole booking</button>
+                </>)}
+              </div>
+            );
+          })}
+          {selCancels.map((x) => <div key={x.id} style={{ ...C.muted, padding: "6px 0" }}>❌ Cancelled {x.start}–{x.end} {canEdit && <button style={{ ...ghost, marginLeft: 8 }} onClick={() => removeEntry(x.id)}>Restore</button>}</div>)}
+        </div>
+      )}
     </div>
   );
 }
