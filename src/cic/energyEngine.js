@@ -178,9 +178,22 @@ function rateAt(ms, bands) {
 }
 const uniq = (a) => [...new Set(a)];
 
+export const flagKey = (f) => `${f.type}|${f.day}|${f.startMs}`;
+
+// Public entry: allocates, then (if the reviewer assigned any flagged events to a party) allocates again with those
+// events' extra usage given to the chosen party. params.assignments = { [flagKey]: "jf" | "hmw" | "cic" }.
 export function allocate(meter, cal, params) {
+  const first = run(meter, cal, params, []);
+  const a = params.assignments || {};
+  const windows = first.flags.filter((f) => a[flagKey(f)]).map((f) => ({ startMs: f.startMs, endMs: f.endMs, who: a[flagKey(f)] }));
+  if (!windows.length) return first;
+  return run(meter, cal, params, windows);
+}
+
+function run(meter, cal, params, windows) {
   const { from, to } = params;
   const grace = (params.graceMin ?? 15) * 60000;
+  const assignments = params.assignments || {};
   const rates = params.rates && params.rates.length ? params.rates : [{ start: "00:00", end: "24:00", pence: 0 }];
   const days = listDays(from, to);
   const S = {
@@ -192,10 +205,10 @@ export function allocate(meter, cal, params) {
   const baseFor = (k) => (typeof monthBase === "number" ? monthBase : monthBase[k.slice(0, 7)] ?? 0);
   const loads = { p1: params.loads?.p1 ?? 0, p2: params.loads?.p2 ?? 0 };
   const flags = []; const slots = []; let missing = 0;
+  const tag = (f) => { f.key = flagKey(f); f.assigned = assignments[f.key] || null; return f; };
 
-  // Pre-pass: Just Football pitch sessions where the meter shows no rise are held (charged to CIC) until confirmed.
+  // Pre-pass: Just Football pitch sessions where the meter shows no rise are held (charged to CIC) until the reviewer assigns them.
   const held = new Set();
-  const confirmed = new Set(params.confirmed || []);
   for (const pitch of ["p1", "p2"]) {
     for (const k of days) for (const s of S[pitch][k] || []) {
       if (s.who !== "jf" || !meter[k] || !loads[pitch]) continue;
@@ -203,17 +216,16 @@ export function allocate(meter, cal, params) {
       for (let i = 0; i < 48; i++) { const st = slotStart(k, i); if (st >= s.startMs && st + HALF <= s.endMs && typeof meter[k][i] === "number") ex.push(Math.max(0, meter[k][i] - base)); }
       if (!ex.length) continue;
       const avg = ex.reduce((a, b) => a + b, 0) / ex.length;
-      const key = `${pitch}|${s.day}|${s.id}`;
       if (avg < 0.4 * loads[pitch]) {
-        if (confirmed.has(key)) continue;
-        held.add(key);
-        flags.push({ type: "nomatch", key, pitch, day: s.day, startMs: s.startMs, endMs: s.endMs, avgExcess: avg, note: "Booked but meter shows no matching rise. Held (not charged) until confirmed." });
+        const f = tag({ type: "nomatch", sessionKey: `${pitch}|${s.day}|${s.id}`, pitch, day: s.day, startMs: s.startMs, endMs: s.endMs, kwh: avg * ex.length, note: "Booked for Just Football but the meter shows no matching rise. Held (not charged) unless you assign it." });
+        flags.push(f);
+        if (!f.assigned) held.add(f.sessionKey);
       }
     }
   }
 
   const unbookedThreshold = params.unbookedThreshold ?? 0.75 * Math.min(...[loads.p1, loads.p2].filter((x) => x > 0), Infinity);
-  let openUnbooked = null;
+  let openUnbooked = null; const openOverlap = {};
 
   for (const k of days) {
     const arr = meter[k];
@@ -227,26 +239,40 @@ export function allocate(meter, cal, params) {
       let rem = kwh - base;
       const add = (who, cal2, v) => { if (v <= 0) return; rec[who] += v; rec.parts.push({ who, cal: cal2, kwh: v }); };
       const booked = { p1: act("p1"), p2: act("p2"), bld: act("bld") };
-      for (const pitch of ["p1", "p2"]) {
-        const a = booked[pitch]; if (!a.length || !loads[pitch]) continue;
-        const take = Math.min(rem, loads[pitch]); rem -= take;
-        const whos = uniq(a.map((x) => x.who));
-        if (whos.length > 1) flags.push({ type: "overlap", pitch, day: k, startMs: s, endMs: e, note: `Two parties booked on ${pitch === "p1" ? "Pitch One" : "Pitch Two"}; split equally.` });
-        for (const w of whos) {
-          const isHeld = a.some((x) => x.who === "jf" && held.has(`${pitch}|${x.day}|${x.id}`));
-          add(w === "jf" && isHeld ? "cic" : w, pitch, take / whos.length);
+      const win = windows.find((w) => s >= w.startMs && s < w.endMs);
+      if (win) {
+        add(win.who, "assigned", rem); // the reviewer decided who pays for this event
+        // still check for flags below so the review list stays complete
+      } else {
+        for (const pitch of ["p1", "p2"]) {
+          const a = booked[pitch]; if (!a.length || !loads[pitch]) continue;
+          const take = Math.min(rem, loads[pitch]); rem -= take;
+          const whos = uniq(a.map((x) => x.who));
+          for (const w of whos) {
+            const isHeld = a.some((x) => x.who === "jf" && held.has(`${pitch}|${x.day}|${x.id}`));
+            add(w === "jf" && isHeld ? "cic" : w, pitch, take / whos.length);
+          }
+        }
+        if (rem > 1e-9) {
+          const b = booked.bld;
+          if (b.length) { const whos = uniq(b.map((x) => x.who)); for (const w of whos) add(w, "bld", rem / whos.length); }
+          else add("cic", "bld", rem);
         }
       }
-      if (rem > 1e-9) {
-        const b = booked.bld;
-        if (b.length) { const whos = uniq(b.map((x) => x.who)); for (const w of whos) add(w, "bld", rem / whos.length); }
-        else add("cic", "bld", rem);
+      // Overlapping bookings on one pitch (merged into one event while consecutive)
+      for (const pitch of ["p1", "p2"]) {
+        const a = booked[pitch]; const whos = uniq(a.map((x) => x.who));
+        const o = openOverlap[pitch];
+        if (whos.length > 1) {
+          if (o && o.endMs === s) { o.endMs = e; o.kwh += Math.max(0, kwh - base); }
+          else { const f = tag({ type: "overlap", pitch, day: k, startMs: s, endMs: e, kwh: Math.max(0, kwh - base), note: `Two parties booked on ${pitch === "p1" ? "Pitch One" : "Pitch Two"} at the same time. Split equally unless you assign it.` }); flags.push(f); openOverlap[pitch] = f; }
+        }
       }
       // Unbooked rise: floodlight-sized excess with nothing booked anywhere.
       const anyBooked = booked.p1.length || booked.p2.length || booked.bld.length;
       if (!anyBooked && isFinite(unbookedThreshold) && kwh - base >= unbookedThreshold) {
         if (openUnbooked && openUnbooked.day === k && openUnbooked.endMs === s) { openUnbooked.endMs = e; openUnbooked.kwh += kwh - base; }
-        else { openUnbooked = { type: "unbooked", day: k, startMs: s, endMs: e, kwh: kwh - base, note: "Meter rise with no booking. Discuss with Just Football before any charge." }; flags.push(openUnbooked); }
+        else { openUnbooked = tag({ type: "unbooked", day: k, startMs: s, endMs: e, kwh: kwh - base, note: "Meter rise with no booking. Charged to the CIC unless you assign it." }); flags.push(openUnbooked); }
       }
       rec.cost = { jf: 0, hmw: 0, cic: 0 };
       const r = rateAt(s, rates) + (+params.levyPence || 0); // unit rate plus Climate Change Levy, pence per kWh
@@ -255,6 +281,8 @@ export function allocate(meter, cal, params) {
       slots.push(rec);
     }
   }
+  // Keys depend on the merged start, which is fixed once an event opens, so tag again for any merged event.
+  for (const f of flags) { f.key = flagKey(f); f.assigned = assignments[f.key] || null; }
 
   const kwh = { jf: 0, hmw: 0, cic: 0, total: 0 }; const cost = { jf: 0, hmw: 0, cic: 0, total: 0 };
   for (const r of slots) { for (const w of ["jf", "hmw", "cic"]) { kwh[w] += r[w]; cost[w] += r.cost[w]; } kwh.total += r.kwh; }
@@ -271,7 +299,9 @@ export function allocate(meter, cal, params) {
 
 // ── Invoice ──────────────────────────────────────────────────────────────────
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
-const CAL_LABEL = { p1: "Pitch One floodlights", p2: "Pitch Two floodlights", bld: "Building" };
+const CAL_LABEL = { p1: "Pitch One floodlights", p2: "Pitch Two floodlights", bld: "Building", assigned: "Assigned after review" };
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const dayLabel = (k) => { const d = parseDay(k); return `${DOW[d.getDay()]} ${pad(d.getDate())} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]} ${d.getFullYear()}`; };
 
 export function buildInvoice(result, params, who = "jf") {
   const groups = {};
@@ -296,7 +326,7 @@ export function buildInvoice(result, params, who = "jf") {
 export function invoiceCsv(inv) {
   const rows = [["Date", "What", "From", "To", "kWh", "Rate (p/kWh)", "Amount (GBP)"]];
   const t = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-  for (const l of inv.lines) rows.push([l.day, l.label, t(l.from), t(l.to), l.kwh, l.rate, l.net.toFixed(2)]);
+  for (const l of inv.lines) rows.push([dayLabel(l.day), l.label, t(l.from), t(l.to), l.kwh, l.rate, l.net.toFixed(2)]);
   rows.push(["", `Standing charge share (${(inv.standing.pct * 100).toFixed(1)}% of ${inv.standing.total.toFixed(2)})`, "", "", "", "", inv.standing.net.toFixed(2)]);
   rows.push(["", "Net", "", "", "", "", inv.net.toFixed(2)]);
   rows.push(["", `VAT ${inv.vatPct}%`, "", "", "", "", inv.vat.toFixed(2)]);
