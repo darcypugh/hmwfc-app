@@ -320,7 +320,13 @@ const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const longDate = (d) => `${E.dayLabel(E.dayKey(d))}`;
 
 // Opens a print-ready invoice in a new tab. Use the browser's Print > Save as PDF (on a phone: Share > Print or Save as PDF).
-function openInvoicePdf(inv, meta = {}) {
+async function openInvoicePdf(inv, meta = {}) {
+  // Open the tab straight away (inside the click) so pop-up blockers allow it, then fill it in.
+  const w = window.open("", "_blank");
+  if (!w) return alert("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
+  w.document.write("<p style='font-family:Arial'>Preparing invoice…</p>");
+  let head = "";
+  try { head = (await import("./letterhead")).default; } catch (e) { /* print without the banner */ }
   const issued = new Date(); const due = new Date(issued.getTime() + 14 * 86400000);
   const draft = !(meta.status === "approved" || meta.status === "issued");
   const rows = inv.lines.map((l) => `<tr><td>${esc(E.dayLabel(l.day))}</td><td>${esc(l.label)}</td><td>${hhmm(l.from)}–${hhmm(l.to)}</td><td class="r">${l.kwh.toFixed(2)}</td><td class="r">${l.rate}p</td><td class="r">${gbp(l.net)}</td></tr>`).join("");
@@ -340,7 +346,7 @@ function openInvoicePdf(inv, meta = {}) {
  .box { border: 1px solid #0b1f4b; border-radius: 4px; padding: 8px 12px; margin-top: 6px; } .ref { font-size: 14px; font-weight: bold; color: #0b1f4b; }
  tr { page-break-inside: avoid; }
 </style></head><body>
-<img class="head" id="hd" src="${window.location.origin}/invoice-header.jpg" alt="Hemsworth Miners Welfare FC">
+${head ? `<img class="head" id="hd" src="${head}" alt="Hemsworth Miners Welfare FC">` : ""}
 <div class="body">
 <div class="row"><div><h1>INVOICE</h1><div><b>Hemsworth Miners Welfare Football Club CIC</b></div><div class="muted">Hemsworth MWFC MDC Sports Stadium, Wakefield Road, Pontefract WF9 5AJ<br>VAT registration number: 893120624</div></div>
 <div style="text-align:right">${draft ? '<div class="tag">DRAFT, NOT YET APPROVED</div>' : ""}<div>Invoice date: ${longDate(issued)}</div><div>Payment due: ${longDate(due)}</div>${meta.id ? `<div class="muted">Invoice ref: ${esc(String(meta.id).toUpperCase())}</div>` : ""}</div></div>
@@ -361,9 +367,8 @@ function openInvoicePdf(inv, meta = {}) {
  <div class="ref" style="margin-top:6px">Payment reference: JF-Utilities-Usage</div>
 </div>
 <div class="muted" style="margin-top:8px">Please raise any queries within 7 days of receiving this invoice.${meta.approvalNote ? ` Approved: ${esc(meta.approvalNote)}.` : ""}</div>
+<div class="muted" style="font-size:8px;margin-top:10px;color:#999">Letterhead ${head ? "embedded, " + Math.round(head.length / 1024) + " KB" : "not loaded"}</div>
 </div></body></html>`;
-  const w = window.open("", "_blank");
-  if (!w) return alert("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
   w.document.open(); w.document.write(html); w.document.close();
   // Print once the letterhead has loaded (or after 2.5 seconds regardless).
   let printed = false;
