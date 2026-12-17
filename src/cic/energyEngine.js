@@ -185,7 +185,8 @@ export const flagKey = (f) => `${f.type}|${f.day}|${f.startMs}`;
 export function allocate(meter, cal, params) {
   const first = run(meter, cal, params, []);
   const a = params.assignments || {};
-  const windows = first.flags.filter((f) => a[flagKey(f)]).map((f) => ({ startMs: f.startMs, endMs: f.endMs, who: a[flagKey(f)] }));
+  const notes = params.notes || {};
+  const windows = first.flags.filter((f) => a[flagKey(f)]).map((f) => ({ startMs: f.startMs, endMs: f.endMs, who: a[flagKey(f)], key: flagKey(f), note: notes[flagKey(f)] || "" }));
   if (!windows.length) return first;
   return run(meter, cal, params, windows);
 }
@@ -205,7 +206,7 @@ function run(meter, cal, params, windows) {
   const baseFor = (k) => (typeof monthBase === "number" ? monthBase : monthBase[k.slice(0, 7)] ?? 0);
   const loads = { p1: params.loads?.p1 ?? 0, p2: params.loads?.p2 ?? 0 };
   const flags = []; const slots = []; let missing = 0;
-  const tag = (f) => { f.key = flagKey(f); f.assigned = assignments[f.key] || null; return f; };
+  const tag = (f) => { f.key = flagKey(f); f.assigned = assignments[f.key] || null; f.note2 = (params.notes || {})[f.key] || ""; return f; };
 
   // Pre-pass: Just Football pitch sessions where the meter shows no rise are held (charged to CIC) until the reviewer assigns them.
   const held = new Set();
@@ -243,11 +244,11 @@ function run(meter, cal, params, windows) {
       const base = Math.min(kwh, baseFor(k));
       const rec = { ms: s, day: k, i, kwh, jf: 0, hmw: 0, cic: base, parts: [{ who: "cic", cal: "base", kwh: base }] };
       let rem = kwh - base;
-      const add = (who, cal2, v) => { if (v <= 0) return; rec[who] += v; rec.parts.push({ who, cal: cal2, kwh: v }); };
+      const add = (who, cal2, v, extra) => { if (v <= 0) return; rec[who] += v; rec.parts.push({ who, cal: cal2, kwh: v, ...(extra || {}) }); };
       const booked = { p1: act("p1"), p2: act("p2"), bld: act("bld") };
       const win = windows.find((w) => s >= w.startMs && s < w.endMs);
       if (win) {
-        add(win.who, "assigned", rem); // the reviewer decided who pays for this event
+        add(win.who, "assigned", rem, { winKey: win.key, note: win.note }); // the reviewer decided who pays for this event
         // still check for flags below so the review list stays complete
       } else {
         for (const pitch of ["p1", "p2"]) {
@@ -288,7 +289,7 @@ function run(meter, cal, params, windows) {
     }
   }
   // Keys depend on the merged start, which is fixed once an event opens, so tag again for any merged event.
-  for (const f of flags) { f.key = flagKey(f); f.assigned = assignments[f.key] || null; }
+  for (const f of flags) { f.key = flagKey(f); f.assigned = assignments[f.key] || null; f.note2 = (params.notes || {})[f.key] || ""; }
 
   const kwh = { jf: 0, hmw: 0, cic: 0, total: 0 }; const cost = { jf: 0, hmw: 0, cic: 0, total: 0 };
   for (const r of slots) { for (const w of ["jf", "hmw", "cic"]) { kwh[w] += r[w]; cost[w] += r.cost[w]; } kwh.total += r.kwh; }
@@ -313,20 +314,66 @@ export function buildInvoice(result, params, who = "jf") {
   const groups = {};
   for (const s of result.slots) for (const p of s.parts) {
     if (p.who !== who || p.cal === "base") continue;
-    const key = `${s.day}|${p.cal}`;
-    const g = groups[key] || (groups[key] = { day: s.day, cal: p.cal, label: CAL_LABEL[p.cal], first: s.ms, last: s.ms, kwh: 0, pence: 0 });
+    const key = p.cal === "assigned" ? `${s.day}|assigned|${p.winKey}` : `${s.day}|${p.cal}`;
+    const label = p.cal === "assigned" ? (p.note ? `Additional usage: ${p.note}` : "Additional usage (reviewed)") : CAL_LABEL[p.cal];
+    const g = groups[key] || (groups[key] = { day: s.day, cal: p.cal, label, first: s.ms, last: s.ms, kwh: 0, pence: 0, meter: 0, base: 0, seen: new Set() });
     g.kwh += p.kwh; g.pence += p.pence || 0; g.first = Math.min(g.first, s.ms); g.last = Math.max(g.last, s.ms + HALF);
+    if (!g.seen.has(s.ms)) { g.seen.add(s.ms); g.meter += s.kwh; g.base += (s.parts.find((x) => x.cal === "base") || { kwh: 0 }).kwh; }
   }
-  const lines = Object.values(groups).sort((a, b) => a.day.localeCompare(b.day) || a.cal.localeCompare(b.cal)).map((g) => ({
+  const lines = Object.values(groups).sort((a, b) => a.day.localeCompare(b.day) || a.first - b.first).map((g) => ({
     day: g.day, label: g.label, cal: g.cal, from: g.first, to: g.last,
     kwh: Math.round(g.kwh * 100) / 100, rate: g.kwh ? Math.round((g.pence / g.kwh) * 100) / 100 : 0, net: r2(g.pence / 100),
+    meterKwh: Math.round(g.meter * 100) / 100, alwaysOnKwh: Math.round(g.base * 100) / 100,
   }));
   const usageNet = r2(lines.reduce((s, l) => s + l.net, 0));
   const pct = result.kwh.total ? result.kwh[who] / result.kwh.total : 0;
   const standing = { total: r2(result.standing.total), pct, net: r2(result.standing[who]) };
   const net = r2(usageNet + standing.net);
   const vat = r2((net * (params.vatPct || 0)) / 100);
-  return { who, levyPence: +params.levyPence || 0, period: { from: result.params.from, to: result.params.to }, lines, usageNet, standing, net, vatPct: params.vatPct || 0, vat, gross: r2(net + vat), kwh: Math.round(result.kwh[who] * 100) / 100 };
+  return { who, levyPence: +params.levyPence || 0, period: { from: result.params.from, to: result.params.to }, lines, usageNet, standing, net, vatPct: params.vatPct || 0, vat, gross: r2(net + vat), kwh: Math.round(result.kwh[who] * 100) / 100, siteKwh: Math.round(result.kwh.total * 100) / 100 };
+}
+
+// Everything needed to explain an invoice in plain English, saved with the invoice so it never changes.
+export function buildWorkings(result, params, inv, extra = {}) {
+  const who = inv.who || "jf";
+  let alwaysOn = 0;
+  for (const s of result.slots) for (const p of s.parts) if (p.cal === "base") alwaysOn += p.kwh;
+  const total = result.kwh.total;
+  const cicOther = Math.max(0, result.kwh.cic - alwaysOn);
+  // Standing charge: consecutive days at the same daily rate become one row
+  const changes = [...(params.standingChanges || [])].filter((c) => c.from).sort((x, y) => x.from.localeCompare(y.from));
+  const rateOn = (k) => { let p = params.standingPencePerDay || 0; for (const c of changes) if (k >= c.from) p = +c.pence || 0; return p; };
+  const segs = [];
+  for (const k of listDays(result.params.from, result.params.to)) {
+    const r = rateOn(k); const last = segs[segs.length - 1];
+    if (last && last.pence === r) { last.to = k; last.days++; } else segs.push({ from: k, to: k, days: 1, pence: r });
+  }
+  for (const sg of segs) sg.amount = r2((sg.days * sg.pence) / 100);
+  const base = params.base;
+  const periodMonths = new Set(listDays(result.params.from, result.params.to).map((k) => k.slice(0, 7)));
+  const baseline = typeof base === "number" ? { all: base } : Object.fromEntries(Object.entries(base || {}).filter(([m]) => periodMonths.has(m)));
+  const halfHours = [];
+  for (const s of result.slots) {
+    if (!(s[who] > 0)) continue;
+    const cals = s.parts.filter((p) => p.who === who && p.cal !== "base").map((p) => p.cal).join("+");
+    const pence = s.parts.filter((p) => p.who === who).reduce((a, p) => a + (p.pence || 0), 0);
+    halfHours.push([s.ms, Math.round(s.kwh * 1000) / 1000, Math.round(s.parts.find((p) => p.cal === "base").kwh * 1000) / 1000, Math.round(s[who] * 1000) / 1000, cals, Math.round(pence * 100) / 100]);
+  }
+  return {
+    period: inv.period, days: result.params.days, graceMin: params.graceMin ?? 15, missing: result.missing,
+    kwh: { site: Math.round(total * 10) / 10, alwaysOn: Math.round(alwaysOn * 10) / 10, cicOther: Math.round(cicOther * 10) / 10, hmw: Math.round(result.kwh.hmw * 10) / 10, jf: Math.round(result.kwh[who] * 10) / 10 },
+    baseline, loads: result.loads, measured: extra.measured || null, rates: (params.rates || []).map((r) => ({ start: r.start, end: r.end, pence: +r.pence })), levyPence: +params.levyPence || 0, vatPct: +params.vatPct || 0,
+    standing: { segments: segs, total: r2(result.standing.total), jfKwh: Math.round(result.kwh[who] * 10) / 10, siteKwh: Math.round(total * 10) / 10, pct: total ? result.kwh[who] / total : 0, net: r2(result.standing[who]) },
+    flags: result.flags.map((f) => ({ type: f.type, pitch: f.pitch || "", day: f.day, startMs: f.startMs, endMs: f.endMs, kwh: Math.round((f.kwh || 0) * 10) / 10, assigned: f.assigned || "", note: f.note2 || "" })),
+    halfHours,
+  };
+}
+
+export function halfHourCsv(w) {
+  const t = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const rows = [["Date", "Half hour starts", "Whole-site meter kWh", "Always-on kWh taken off", "Charged to Just Football kWh", "Charged for", "Amount before VAT and standing charge (GBP)"]];
+  for (const h of w.halfHours) rows.push([dayLabel(dayKey(new Date(h[0]))), t(h[0]), h[1], h[2], h[3], h[4], (h[5] / 100).toFixed(2)]);
+  return rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
 }
 
 export function invoiceCsv(inv) {
