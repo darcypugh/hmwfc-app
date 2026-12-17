@@ -297,6 +297,7 @@ function InvoiceView({ inv, onCsv }) {
           <tbody>
             {inv.lines.map((l, i) => <tr key={i}><td style={C.td}>{l.day}</td><td style={C.td}>{l.label}</td><td style={C.td}>{hhmm(l.from)}–{hhmm(l.to)}</td><td style={{ ...C.td, textAlign: "right" }}>{l.kwh.toFixed(2)}</td><td style={{ ...C.td, textAlign: "right" }}>{l.rate}p</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(l.net)}</td></tr>)}
             <tr><td style={C.td} colSpan={3}>Standing charge share: {(inv.standing.pct * 100).toFixed(1)}% of {gbp(inv.standing.total)} (your share of the kWh used in the period)</td><td style={C.td} /><td style={C.td} /><td style={{ ...C.td, textAlign: "right" }}>{gbp(inv.standing.net)}</td></tr>
+            {inv.levyPence > 0 && <tr><td style={{ ...C.td, color: "#8899bb" }} colSpan={6}>Rates shown include Climate Change Levy of {inv.levyPence}p per kWh.</td></tr>}
             <tr><td style={{ ...C.td, fontWeight: 700 }} colSpan={5}>Net</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(inv.net)}</td></tr>
             <tr><td style={C.td} colSpan={5}>VAT {inv.vatPct}%</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(inv.vat)}</td></tr>
             <tr><td style={{ ...C.td, fontWeight: 900, color: "#fff" }} colSpan={5}>TOTAL DUE</td><td style={{ ...C.td, textAlign: "right", fontWeight: 900, color: "#fff" }}>{gbp(inv.gross)}</td></tr>
@@ -321,6 +322,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
   const [rates, setRates] = useState([{ start: "00:00", end: "24:00", pence: "" }]);
   const [standing, setStanding] = useState("");
   const [vat, setVat] = useState("20");
+  const [levy, setLevy] = useState("");
   const [grace, setGrace] = useState("15");
   const [loadOv, setLoadOv] = useState({ p1: "", p2: "" });
   const [baseOv, setBaseOv] = useState("");
@@ -346,7 +348,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
     base: baseUsed != null ? baseUsed : baseMap,
     loads: { p1: loadOv.p1 !== "" ? +loadOv.p1 : measured.p1?.load ?? 0, p2: loadOv.p2 !== "" ? +loadOv.p2 : measured.p2?.load ?? 0 },
     rates: rates.map((r) => ({ ...r, pence: +r.pence || 0 })),
-    standingPencePerDay: +standing || 0, vatPct: +vat || 0, confirmed,
+    standingPencePerDay: +standing || 0, vatPct: +vat || 0, levyPence: +levy || 0, confirmed,
   });
 
   const calc = () => {
@@ -397,6 +399,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills }) {
             <Field label="Period from"><input type="date" style={C.input} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
             <Field label="Period to"><input type="date" style={C.input} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
             <Field label="Standing charge (p/day)"><input style={C.input} inputMode="decimal" value={standing} onChange={(e) => setStanding(e.target.value)} placeholder="e.g. 60.5" /></Field>
+            <Field label="Climate Change Levy (p/kWh)"><input style={C.input} inputMode="decimal" value={levy} onChange={(e) => setLevy(e.target.value)} placeholder="e.g. 0.801 (0 if none)" /></Field>
             <Field label="VAT %"><input style={C.input} inputMode="decimal" value={vat} onChange={(e) => setVat(e.target.value)} /></Field>
             <Field label="Grace (minutes)"><input style={C.input} inputMode="numeric" value={grace} onChange={(e) => setGrace(e.target.value)} /></Field>
             <Field label="Supplier bill total (£, for checking)"><input style={C.input} inputMode="decimal" value={supplierBill} onChange={(e) => setSupplierBill(e.target.value)} /></Field>
