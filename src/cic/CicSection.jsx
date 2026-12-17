@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { ref, onValue, update, push, set } from "firebase/database";
+import { ref, onValue, update, push, set, runTransaction } from "firebase/database";
 import * as E from "./energyEngine";
 
 // ── Shared look (matches the admin panel) ────────────────────────────────────
@@ -294,7 +294,7 @@ function cycleFor(cycleDay, back = 0, today = new Date()) {
   return { from: E.dayKey(from), to: E.dayKey(end) };
 }
 
-function InvoiceView({ inv, onCsv, onPdf }) {
+function InvoiceView({ inv, onCsv, onPdf, onDetail, onHalf }) {
   return (
     <div>
       <div style={{ overflowX: "auto" }}>
@@ -311,12 +311,16 @@ function InvoiceView({ inv, onCsv, onPdf }) {
         </table>
       </div>
       {onPdf && <button style={{ ...primary, marginTop: 10, marginRight: 8 }} onClick={onPdf}>📄 Invoice PDF</button>}
-      <button style={{ ...ghost, marginTop: 10 }} onClick={onCsv}>⬇ Download CSV</button>
+      {onDetail && <button style={{ ...primary, marginTop: 10, marginRight: 8, background: "#1a5f9e" }} onClick={onDetail}>📋 Supporting detail PDF</button>}
+      <button style={{ ...ghost, marginTop: 10 }} onClick={onCsv}>⬇ Invoice CSV</button>
+      {onHalf && <button style={{ ...ghost, marginTop: 10, marginLeft: 8 }} onClick={onHalf}>⬇ Half-hourly CSV</button>}
     </div>
   );
 }
 
 const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const FROM_ADDR = "Just Football MDC Stadium<br>Wakefield Road, Pontefract WF9 5AJ";
+const TO_ADDR = "Just Football MDC Stadium<br>Prince Drive, Fitzwilliam<br>West Yorkshire WF9 5FD";
 const longDate = (d) => `${E.dayLabel(E.dayKey(d))}`;
 
 // Opens a print-ready invoice in a new tab. Use the browser's Print > Save as PDF (on a phone: Share > Print or Save as PDF).
@@ -348,9 +352,9 @@ async function openInvoicePdf(inv, meta = {}) {
 </style></head><body>
 ${head ? `<img class="head" id="hd" src="${head}" alt="Hemsworth Miners Welfare FC">` : ""}
 <div class="body">
-<div class="row"><div><h1>INVOICE</h1><div><b>Hemsworth Miners Welfare Football Club CIC</b></div><div class="muted">Hemsworth MWFC MDC Sports Stadium, Wakefield Road, Pontefract WF9 5AJ<br>VAT registration number: 893120624</div></div>
-<div style="text-align:right">${draft ? '<div class="tag">DRAFT, NOT YET APPROVED</div>' : ""}<div>Invoice date: ${longDate(issued)}</div><div>Payment due: ${longDate(due)}</div>${meta.id ? `<div class="muted">Invoice ref: ${esc(String(meta.id).toUpperCase())}</div>` : ""}</div></div>
-<h2>Invoice to</h2><div>Just Football</div>
+<div class="row"><div><h1>INVOICE</h1><div><b>Hemsworth Miners Welfare Football Club CIC</b></div><div class="muted">${FROM_ADDR}<br>VAT registration number: 893120624</div></div>
+<div style="text-align:right">${draft ? '<div class="tag">DRAFT, NOT YET APPROVED</div>' : ""}<div>Invoice date: ${longDate(issued)}</div><div>Payment due: ${longDate(due)}</div><div><b>Invoice number: ${meta.number ? esc(meta.number) : "given when approved"}</b></div></div></div>
+<h2>Invoice to</h2><div><b>Just Football</b></div><div class="muted">${TO_ADDR}</div>
 <h2>For</h2><div>Electricity used at the clubhouse and grounds, ${esc(E.dayLabel(inv.period.from))} to ${esc(E.dayLabel(inv.period.to))}</div>
 <h2>Charges</h2>
 <table><thead><tr><th>Date</th><th>What</th><th>Time</th><th class="r">kWh</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${rows}
@@ -359,7 +363,7 @@ ${head ? `<img class="head" id="hd" src="${head}" alt="Hemsworth Miners Welfare 
 <tr><td colspan="5">VAT ${inv.vatPct}%</td><td class="r">${gbp(inv.vat)}</td></tr>
 <tr class="tot grand"><td colspan="5">Total due</td><td class="r">${gbp(inv.gross)}</td></tr></tbody></table>
 <h2>How this was worked out</h2>
-<div class="muted">Usage comes from the half-hourly electricity meter. A fixed always-on load (cameras, cellar cooling, fridges and standby) is taken off every half hour and is not charged to Just Football. What remains is charged to the party booked on the floodlight or building calendar for that time, at the unit rates on the CIC's supplier contract${inv.levyPence ? ` including Climate Change Levy of ${inv.levyPence}p per kWh` : ""}. ${inv.kwh.toFixed(1)} kWh in total.</div>
+<div class="muted">Usage comes from the half-hourly electricity meter. A fixed always-on load (cameras, cellar cooling, fridges and standby) is taken off every half hour and is not charged to Just Football. What remains is charged to the party booked on the floodlight or building calendar for that time, at the unit rates on the CIC's supplier contract${inv.levyPence ? ` including Climate Change Levy of ${inv.levyPence}p per kWh` : ""}. ${inv.kwh.toFixed(1)} kWh are charged to Just Football${inv.siteKwh ? `, out of ${inv.siteKwh.toFixed(1)} kWh used on the whole site in the period` : ""}.</div>
 <h2>How to pay</h2>
 <div class="box">
  <div>Please pay within 14 days of the invoice date by bank transfer to:</div>
@@ -367,7 +371,6 @@ ${head ? `<img class="head" id="hd" src="${head}" alt="Hemsworth Miners Welfare 
  <div class="ref" style="margin-top:6px">Payment reference: JF-Utilities-Usage</div>
 </div>
 <div class="muted" style="margin-top:8px">Please raise any queries within 7 days of receiving this invoice.${meta.approvalNote ? ` Approved: ${esc(meta.approvalNote)}.` : ""}</div>
-<div class="muted" style="font-size:8px;margin-top:10px;color:#999">Letterhead ${head ? "embedded, " + Math.round(head.length / 1024) + " KB" : "not loaded"}</div>
 </div></body></html>`;
   w.document.open(); w.document.write(html); w.document.close();
   // Print once the letterhead has loaded (or after 2.5 seconds regardless).
@@ -375,6 +378,95 @@ ${head ? `<img class="head" id="hd" src="${head}" alt="Hemsworth Miners Welfare 
   const go = () => { if (printed) return; printed = true; try { w.focus(); w.print(); } catch (e) { /* user can print manually */ } };
   const img = w.document.getElementById("hd");
   if (img) { if (img.complete) setTimeout(go, 200); else { img.onload = go; img.onerror = go; } }
+  setTimeout(go, 2500);
+}
+
+// The easy-to-read "how we got this invoice" form, saved with the invoice so it never changes.
+async function openDetailPdf(inv, w2, meta = {}) {
+  const win = window.open("", "_blank");
+  if (!win) return alert("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
+  win.document.write("<p style='font-family:Arial'>Preparing detail…</p>");
+  let head = "";
+  try { head = (await import("./letterhead")).default; } catch (e) { /* print without the banner */ }
+  if (!w2) { win.document.body.innerHTML = "<p style='font-family:Arial'>This invoice was saved before the detail form existed. Recalculate and save it again to get one.</p>"; return; }
+  const k = w2.kwh; const pc = (n) => (k.site ? ((n / k.site) * 100).toFixed(1) : "0.0") + "%";
+  const baseRows = Object.entries(w2.baseline).map(([m, v]) => `<tr><td>${esc(m === "all" ? "Whole period" : m)}</td><td class="r">${(+v).toFixed(2)} kWh</td><td class="r">${(+v * 2).toFixed(2)} kW</td></tr>`).join("");
+  const loadRows = ["p1", "p2"].filter((p) => w2.loads && w2.loads[p]).map((p) => `<tr><td>${p === "p1" ? "Pitch One" : "Pitch Two"} floodlights</td><td class="r">${w2.loads[p].toFixed(2)} kWh</td><td class="r">${(w2.loads[p] * 2).toFixed(1)} kW</td><td>${w2.measured && w2.measured[p] ? `measured from ${w2.measured[p].sessions} training sessions` : "entered by hand"}</td></tr>`).join("");
+  const rateRows = w2.rates.map((r) => `<tr><td>${esc(r.start)} to ${esc(r.end)}</td><td class="r">${r.pence}p</td><td class="r">${(r.pence + w2.levyPence).toFixed(3)}p</td></tr>`).join("");
+  const stRows = w2.standing.segments.map((sg) => `<tr><td>${esc(E.dayLabel(sg.from))} to ${esc(E.dayLabel(sg.to))}</td><td class="r">${sg.days} days</td><td class="r">${sg.pence}p a day</td><td class="r">${gbp(sg.amount)}</td></tr>`).join("");
+  const lineRows = inv.lines.map((l) => `<tr><td>${esc(E.dayLabel(l.day))}</td><td>${esc(l.label)}<br><span class="muted">${hhmm(l.from)}–${hhmm(l.to)}</span></td><td class="r">${l.meterKwh != null ? l.meterKwh.toFixed(1) : ""}</td><td class="r">${l.alwaysOnKwh != null ? l.alwaysOnKwh.toFixed(1) : ""}</td><td class="r"><b>${l.kwh.toFixed(1)}</b></td><td class="r">${gbp(l.net)}</td></tr>`).join("");
+  const reviewed = (w2.flags || []).filter((f) => f.assigned || f.note);
+  const revRows = reviewed.map((f) => `<tr><td>${esc(E.dayLabel(f.day))}<br><span class="muted">${hhmm(f.startMs)}–${hhmm(f.endMs)}</span></td><td>${f.type === "unbooked" ? "Meter rise with no booking" : f.type === "nomatch" ? "Booked, no rise on the meter" : "Overlapping bookings"}</td><td>${f.assigned ? esc(WHO[f.assigned]) : "Not assigned"}</td><td>${esc(f.note || "")}</td></tr>`).join("");
+  const st = w2.standing;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Electricity invoice detail ${esc(inv.period.from)} to ${esc(inv.period.to)}</title>
+<style>
+ @page { size: A4; margin: 0; }
+ * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+ body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12.5px; line-height: 1.5; }
+ .head { width: 100%; display: block; } .body { padding: 6mm 16mm 14mm; }
+ h1 { font-size: 22px; margin: 0 0 2px; color: #0b1f4b; } h2 { font-size: 14px; margin: 22px 0 6px; color: #0b1f4b; border-bottom: 2px solid #1a5f9e; padding-bottom: 3px; }
+ table { width: 100%; border-collapse: collapse; margin: 6px 0; } th { text-align: left; font-size: 11px; background: #eef4fb; border-bottom: 1px solid #999; padding: 5px 6px; }
+ td { padding: 5px 6px; border-bottom: 1px solid #e5e5e5; vertical-align: top; } .r { text-align: right; } .muted { color: #555; font-size: 11px; }
+ .sum { background: #eef4fb; border: 1px solid #1a5f9e; border-radius: 6px; padding: 10px 14px; margin-top: 10px; font-size: 13.5px; }
+ .big { font-size: 18px; font-weight: bold; color: #0b1f4b; } .tot td { font-weight: bold; border-top: 2px solid #0b1f4b; border-bottom: none; }
+ .calc { background: #fafafa; border-left: 4px solid #1a5f9e; padding: 6px 12px; margin: 8px 0; } tr { page-break-inside: avoid; } h2 { page-break-after: avoid; }
+</style></head><body>
+${head ? `<img class="head" id="hd" src="${head}" alt="">` : ""}
+<div class="body">
+<h1>How your electricity invoice was worked out</h1>
+<div class="muted">Supporting detail for ${meta.number ? "invoice " + esc(meta.number) : "the draft invoice"} · Just Football · ${esc(E.dayLabel(inv.period.from))} to ${esc(E.dayLabel(inv.period.to))}</div>
+<div class="sum"><div class="big">${gbp(inv.gross)} including VAT</div>
+ Just Football's share is <b>${k.jf.toFixed(1)} kWh</b> of the <b>${k.site.toFixed(1)} kWh</b> used on the whole site (${pc(k.jf)}). That is ${gbp(inv.usageNet)} of electricity plus ${gbp(inv.standing.net)} towards the standing charge, plus VAT.</div>
+
+<h2>1. Where the figures come from</h2>
+<div>The site has one electricity meter, which records usage every half hour. We cannot see inside it, so we use the booking calendars to decide <b>who</b> was using the site, and the meter to decide <b>how much</b> was used. The calendars are agreed in advance and every booking can be checked.</div>
+
+<h2>2. Who used what</h2>
+<table><thead><tr><th>Group</th><th class="r">kWh</th><th class="r">Share</th><th>Who pays</th></tr></thead><tbody>
+<tr><td>Always-on equipment</td><td class="r">${k.alwaysOn.toFixed(1)}</td><td class="r">${pc(k.alwaysOn)}</td><td>HMWFC CIC</td></tr>
+<tr><td>HMWFC CIC (bar, clubhouse, other use)</td><td class="r">${k.cicOther.toFixed(1)}</td><td class="r">${pc(k.cicOther)}</td><td>HMWFC CIC</td></tr>
+<tr><td>Hemsworth (training and matches)</td><td class="r">${k.hmw.toFixed(1)}</td><td class="r">${pc(k.hmw)}</td><td>HMWFC CIC (not invoiced)</td></tr>
+<tr><td><b>Just Football</b></td><td class="r"><b>${k.jf.toFixed(1)}</b></td><td class="r"><b>${pc(k.jf)}</b></td><td><b>Just Football</b></td></tr>
+<tr class="tot"><td>Whole site</td><td class="r">${k.site.toFixed(1)}</td><td class="r">100%</td><td></td></tr></tbody></table>
+
+<h2>3. The always-on load, which Just Football does not pay for</h2>
+<div>Some equipment runs all day and night whoever is using the site: cameras, cellar cooling, fridges and standby. We estimate it from the quietest overnight meter readings and take it off <b>every</b> half hour before charging anyone.</div>
+<table><thead><tr><th>Month</th><th class="r">Per half hour</th><th class="r">As power</th></tr></thead><tbody>${baseRows}</tbody></table>
+
+<h2>4. The floodlights</h2>
+<div>Each set of floodlights uses a steady amount of electricity when switched on. We measured it on nights when only that pitch was in use, for example Hemsworth training. When a floodlight is booked and the meter shows a rise, that amount is charged to whoever is booked. We never charge more than the meter shows.</div>
+<table><thead><tr><th>Floodlights</th><th class="r">Per half hour</th><th class="r">As power</th><th>How we know</th></tr></thead><tbody>${loadRows}</tbody></table>
+
+<h2>5. Prices</h2>
+<table><thead><tr><th>Time of day</th><th class="r">Unit rate</th><th class="r">With Climate Change Levy</th></tr></thead><tbody>${rateRows}</tbody></table>
+<div class="muted">These are the CIC's supplier contract rates. Climate Change Levy is ${w2.levyPence}p per kWh. VAT is ${w2.vatPct}%.</div>
+
+<h2>6. The standing charge, step by step</h2>
+<div>The standing charge is a fixed daily fee from the supplier that does not change with usage. Just Football pays the same share of it as its share of the electricity used on the site.</div>
+<table><thead><tr><th>Period</th><th class="r">Days</th><th class="r">Daily charge</th><th class="r">Amount</th></tr></thead><tbody>${stRows}
+<tr class="tot"><td colspan="3">Standing charge for the whole period</td><td class="r">${gbp(st.total)}</td></tr></tbody></table>
+<div class="calc"><b>Step 1.</b> Just Football's share = ${st.jfKwh.toFixed(1)} kWh ÷ ${st.siteKwh.toFixed(1)} kWh = <b>${(st.pct * 100).toFixed(1)}%</b><br>
+<b>Step 2.</b> ${gbp(st.total)} × ${(st.pct * 100).toFixed(1)}% = <b>${gbp(st.net)}</b> (before VAT)</div>
+
+<h2>7. Day by day</h2>
+<div class="muted">"Whole site" is everything the meter recorded in those half hours. "Always-on" is taken off first. "Charged" is the part billed to Just Football.</div>
+<table><thead><tr><th>Date</th><th>What</th><th class="r">Whole site kWh</th><th class="r">Always-on kWh</th><th class="r">Charged kWh</th><th class="r">Amount</th></tr></thead><tbody>${lineRows}
+<tr class="tot"><td colspan="5">Electricity used</td><td class="r">${gbp(inv.usageNet)}</td></tr>
+<tr><td colspan="5">Share of standing charge (section 6)</td><td class="r">${gbp(inv.standing.net)}</td></tr>
+<tr><td colspan="5">Net</td><td class="r">${gbp(inv.net)}</td></tr><tr><td colspan="5">VAT ${inv.vatPct}%</td><td class="r">${gbp(inv.vat)}</td></tr>
+<tr class="tot"><td colspan="5">Total due</td><td class="r">${gbp(inv.gross)}</td></tr></tbody></table>
+
+${reviewed.length ? `<h2>8. Unusual readings we checked</h2><div>These meter readings did not match a booking. We checked what was happening, for example on CCTV, and decided who should pay.</div>
+<table><thead><tr><th>When</th><th>What the meter showed</th><th>Charged to</th><th>What was happening</th></tr></thead><tbody>${revRows}</tbody></table>` : ""}
+
+<h2>${reviewed.length ? "9" : "8"}. Checking our work</h2>
+<div>The half-hourly figures behind every line are available as a spreadsheet on request. If you think any line is wrong, please tell us within 7 days and we will check it against the meter.${w2.missing ? ` Note: ${w2.missing} half hours had no meter reading and were not charged.` : ""}</div>
+</div></body></html>`;
+  win.document.open(); win.document.write(html); win.document.close();
+  let printed = false;
+  const go = () => { if (printed) return; printed = true; try { win.focus(); win.print(); } catch (e) { /* manual print */ } };
+  const img = win.document.getElementById("hd");
+  if (img && !img.complete) { img.onload = go; img.onerror = go; } else setTimeout(go, 300);
   setTimeout(go, 2500);
 }
 
@@ -399,6 +491,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   const [baseOv, setBaseOv] = useState("");
   const [reason, setReason] = useState("");
   const [assignments, setAssignments] = useState({}); // review decisions: flag key -> "jf" | "hmw" | "cic"
+  const [notes, setNotes] = useState({}); // what was happening, per review item (shown on the invoice line)
   const [res, setRes] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [supplierBill, setSupplierBill] = useState("");
@@ -435,7 +528,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     base: baseUsed != null ? baseUsed : baseMap,
     loads: { p1: loadOv.p1 !== "" ? +loadOv.p1 : measured.p1?.load ?? 0, p2: loadOv.p2 !== "" ? +loadOv.p2 : measured.p2?.load ?? 0 },
     rates: rates.map((r) => ({ ...r, pence: +r.pence || 0 })),
-    standingPencePerDay: +standing || 0, standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), vatPct: +vat || 0, levyPence: +levy || 0, assignments,
+    standingPencePerDay: +standing || 0, standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), vatPct: +vat || 0, levyPence: +levy || 0, assignments, notes,
   });
 
   const calc = () => {
@@ -447,11 +540,12 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     const p = params();
     if (!p.loads.p1 && !p.loads.p2) return alert("Floodlight loads could not be measured from clean sessions. Enter them manually or add Hemsworth training sessions to the calendars.");
     const r = E.allocate(meterWithKeys(meter), fullCal, p);
-    setRes({ r, p, noPrice, inv: E.buildInvoice(r, p, "jf") });
+    const invc = E.buildInvoice(r, p, "jf");
+    setRes({ r, p, noPrice, inv: invc, work: E.buildWorkings(r, p, invc, { measured }) });
   };
   const meterWithKeys = (m) => { const o = {}; for (const k of Object.keys(m)) o[k] = m[k]; return o; };
 
-  useEffect(() => { if (res) calc(); /* recalc when review decisions change */ }, [assignments]); // eslint-disable-line
+  useEffect(() => { if (res) calc(); /* recalc when review decisions change */ }, [assignments, notes]); // eslint-disable-line
 
   const log = (action, detail) => push(ref(db, "cic/audit"), { at: Date.now(), by: user.email, action, detail });
   const saveDraft = async () => {
@@ -459,14 +553,20 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     await set(ref(db, `cic/bills/${id}`), {
       id, type: "electricity", status: "draft", period: { from, to }, createdBy: user.email, updatedAt: Date.now(),
       params: { ...res.p, base: baseUsed != null ? baseUsed : res.p.base },
-      supplierBillTotal: supplierBill, overrideReason: reason, assignments,
-      invoice: res.inv, summary: { kwh: res.r.kwh, cost: res.r.cost, standing: res.r.standing },
+      supplierBillTotal: supplierBill, overrideReason: reason, assignments, notes,
+      invoice: res.inv, workings: res.work, summary: { kwh: res.r.kwh, cost: res.r.cost, standing: res.r.standing },
     });
     setOpenId(id); log("bill draft saved", { id, from, to });
   };
   const setStatus = async (b, status) => {
     const patch = { status, [`${status}At`]: Date.now(), [`${status}By`]: user.email };
-    if (status === "approved") { const who = window.prompt("Committee approval: who approved and when? (e.g. 'Committee meeting 12 Jan 2027')"); if (!who) return; patch.approvalNote = who; }
+    if (status === "approved") {
+      const who = window.prompt("Committee approval: who approved and when? (e.g. 'Committee meeting 12 Jan 2027')"); if (!who) return; patch.approvalNote = who;
+      // Next invoice number in sequence (HMWFC-0001, 0002, ...). The database hands out each number once.
+      const res2 = await runTransaction(ref(db, "cic/settings/invoiceCounter"), (cur) => (typeof cur === "number" ? cur : 0) + 1);
+      if (!res2.committed) return alert("Could not get an invoice number. Please try again.");
+      patch.number = `HMWFC-${String(res2.snapshot.val()).padStart(4, "0")}`;
+    }
     await update(ref(db, `cic/bills/${b.id}`), patch); log(`bill ${status}`, { id: b.id });
   };
 
@@ -531,7 +631,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
             </tbody>
           </table>
           {needsReason && <Field label="Reason for manual override (recorded with the bill)"><input style={C.input} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
-          <button style={{ ...primary, marginTop: 12 }} onClick={() => { setAssignments({}); setOpenId(null); setTimeout(calc, 0); }}>Calculate</button>
+          <button style={{ ...primary, marginTop: 12 }} onClick={() => { setAssignments({}); setNotes({}); setOpenId(null); setTimeout(calc, 0); }}>Calculate</button>
         </div>
       )}
 
@@ -554,6 +654,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
                   <div style={C.muted}>{f.note}{f.kwh ? ` (${f.kwh.toFixed(1)} kWh above always-on)` : ""}</div>
                   <div style={{ ...C.muted, color: f.assigned ? WCOL[f.assigned] : "#f59e0b" }}>{f.assigned ? `Assigned to ${WHO[f.assigned]}` : f.type === "unbooked" ? "Default: charged to the CIC" : f.type === "nomatch" ? "Default: held, not charged" : "Default: split equally"}</div>
                 </div>
+                {canEdit && <div style={{ width: "100%" }}><input style={C.input} placeholder="What was happening? (shown on the invoice line, e.g. coach using changing rooms, seen on CCTV)" defaultValue={notes[f.key] || ""} key={f.key + (notes[f.key] || "")} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (notes[f.key] || "")) setNotes((n) => ({ ...n, [f.key]: v })); }} /></div>}
                 {canEdit && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => assign(f, k)} style={{ ...ghost, padding: "6px 10px", background: f.assigned === k ? WCOL[k] : "#ffffff11", color: f.assigned === k ? "#fff" : "#aabbcc", border: `1px solid ${WCOL[k]}` }}>{v}</button>)}
                 </div>}
@@ -580,7 +681,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
 
           <div style={C.card}>
             <h3 style={C.h}>5 · Invoice to Just Football (draft)</h3>
-            {res.noPrice ? <div style={{ ...C.muted, color: "#f59e0b" }}>No unit rate entered yet, so there is no invoice. Just Football used {kwhf(res.r.kwh.jf)} kWh ({res.r.kwh.total ? ((res.r.kwh.jf / res.r.kwh.total) * 100).toFixed(1) : 0}% of the total). Enter the rates above and press Calculate to produce the invoice.</div> : <InvoiceView inv={res.inv} onPdf={() => openInvoicePdf(res.inv, { status: "draft", id: openId })} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(res.inv))} />}
+            {res.noPrice ? <div style={{ ...C.muted, color: "#f59e0b" }}>No unit rate entered yet, so there is no invoice. Just Football used {kwhf(res.r.kwh.jf)} kWh ({res.r.kwh.total ? ((res.r.kwh.jf / res.r.kwh.total) * 100).toFixed(1) : 0}% of the total). Enter the rates above and press Calculate to produce the invoice.</div> : <InvoiceView inv={res.inv} onDetail={() => openDetailPdf(res.inv, res.work, { status: "draft" })} onHalf={() => download(`JF-half-hourly-${from}-to-${to}.csv`, E.halfHourCsv(res.work))} onPdf={() => openInvoicePdf(res.inv, { status: "draft", id: openId })} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(res.inv))} />}
             {canEdit && !res.noPrice && <div style={{ marginTop: 12 }}><button style={primary} onClick={saveDraft}>💾 Save as draft</button>{openId && <span style={{ ...C.muted, marginLeft: 10 }}>Saved. Approve it below.</span>}</div>}
           </div>
         </>
@@ -592,12 +693,12 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
         {monthList.map((b) => (
           <details key={b.id} style={{ borderBottom: "1px solid #ffffff0f", padding: "8px 0" }}>
             <summary style={{ cursor: "pointer", color: "#fff", fontSize: 14 }}>
-              {b.period?.from} to {b.period?.to} · {gbp(b.invoice?.gross)} · <span style={{ color: b.status === "issued" ? "#10b981" : b.status === "approved" ? "#347ebf" : "#f59e0b" }}>{String(b.status).toUpperCase()}</span>
+              {b.number ? b.number + " · " : ""}{b.period?.from} to {b.period?.to} · {gbp(b.invoice?.gross)} · <span style={{ color: b.status === "issued" ? "#10b981" : b.status === "approved" ? "#347ebf" : "#f59e0b" }}>{String(b.status).toUpperCase()}</span>
             </summary>
             <div style={{ marginTop: 10 }}>
               {b.approvalNote && <div style={C.muted}>Approved by {b.approvedBy}: {b.approvalNote}</div>}
               {b.overrideReason && <div style={C.muted}>Override reason: {b.overrideReason}</div>}
-              {b.invoice && <InvoiceView inv={b.invoice} onPdf={() => openInvoicePdf(b.invoice, { status: b.status, id: b.id, approvalNote: b.approvalNote })} onCsv={() => download(`JF-electricity-${b.period.from}-to-${b.period.to}.csv`, E.invoiceCsv(b.invoice))} />}
+              {b.invoice && <InvoiceView inv={b.invoice} onDetail={() => openDetailPdf(b.invoice, b.workings, { status: b.status, number: b.number })} onHalf={b.workings ? () => download(`JF-half-hourly-${b.period.from}-to-${b.period.to}.csv`, E.halfHourCsv(b.workings)) : null} onPdf={() => openInvoicePdf(b.invoice, { status: b.status, id: b.id, number: b.number, approvalNote: b.approvalNote })} onCsv={() => download(`JF-electricity-${b.period.from}-to-${b.period.to}.csv`, E.invoiceCsv(b.invoice))} />}
               {canEdit && (
                 <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
                   {b.status === "draft" && <button style={primary} onClick={() => setStatus(b, "approved")}>Mark committee-approved</button>}
