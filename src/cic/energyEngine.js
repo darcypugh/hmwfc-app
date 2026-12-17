@@ -253,7 +253,10 @@ export function allocate(meter, cal, params) {
   const kwh = { jf: 0, hmw: 0, cic: 0, total: 0 }; const cost = { jf: 0, hmw: 0, cic: 0, total: 0 };
   for (const r of slots) { for (const w of ["jf", "hmw", "cic"]) { kwh[w] += r[w]; cost[w] += r.cost[w]; } kwh.total += r.kwh; }
   cost.total = cost.jf + cost.hmw + cost.cic;
-  const standingTotal = ((params.standingPencePerDay || 0) * days.length) / 100;
+  // Standing charge per day, with optional dated changes (e.g. a new rate starting part way through the period).
+  const changes = [...(params.standingChanges || [])].filter((c) => c.from).sort((x, y) => x.from.localeCompare(y.from));
+  const standingFor = (k) => { let p = params.standingPencePerDay || 0; for (const c of changes) if (k >= c.from) p = +c.pence || 0; return p; };
+  const standingTotal = days.reduce((sum, k) => sum + standingFor(k), 0) / 100;
   const standing = {};
   for (const w of ["jf", "hmw", "cic"]) standing[w] = kwh.total ? (standingTotal * kwh[w]) / kwh.total : 0;
   standing.total = standingTotal;
