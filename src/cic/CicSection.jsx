@@ -59,6 +59,7 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const [r1, setR1] = useState(null);
   const [r2, setR2] = useState(null);
   const [sel, setSel] = useState(null);
+  const [repeat, setRepeat] = useState(false);
   const fx = useMemo(() => fixtureEntries(fixtures), [fixtures]);
   const entries = useMemo(() => [...toArr(cal[c]), ...(c === "p2" ? fx : [])], [cal, c, fx]);
   const y = month.getFullYear(), m = month.getMonth();
@@ -89,26 +90,30 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const pickMonth = () => { setR1(firstKey); setR2(lastKey); };
   const shift = (n) => { setMonth(new Date(y, m + n, 1)); };
 
+  const open = r1 && r1 === to && repeat; // one start date, repeating weekly with no end
+  const horizon = r1 ? E.dayKey(new Date(E.parseDay(r1).getTime() + 365 * 86400000)) : null;
+  const rangeEnd = open ? horizon : to;
   const draft = () => {
     if (!r1) return null;
     const id = "new";
-    return r1 === to ? { id, who, date: r1, start, end } : { id, who, days, from: r1, to, start, end };
+    if (r1 === to && !repeat) return { id, who, date: r1, start, end };
+    return open ? { id, who, days, from: r1, start, end } : { id, who, days, from: r1, to, start, end };
   };
-  const preview = useMemo(() => { const d = draft(); return d && start < end && days.length ? E.expandSessions([d], r1, to) : []; }, [r1, r2, who, start, end, days]); // eslint-disable-line
+  const preview = useMemo(() => { const d = draft(); return d && start < end && (d.date || days.length) ? E.expandSessions([d], r1, rangeEnd) : []; }, [r1, r2, who, start, end, days, repeat]); // eslint-disable-line
 
   const audit = (action, detail) => push(ref(db, "cic/audit"), { at: Date.now(), by: user.email, action, detail });
   const book = async () => {
     if (!r1) return alert("Click a start date on the calendar, then an end date (click the same day twice for one day).");
     if (start >= end) return alert("The end time must be after the start time.");
-    if (r1 !== to && !days.length) return alert("Pick at least one weekday.");
+    if ((r1 !== to || repeat) && !days.length) return alert("Pick at least one weekday.");
     const e = { ...draft(), id: uid(), note, addedBy: user.email };
-    const existing = E.expandSessions(entries, r1, to);
+    const existing = E.expandSessions(entries, r1, rangeEnd);
     const clashes = preview.filter((n) => existing.some((o) => o.day === n.day && o.who !== n.who && o.startMs < n.endMs && o.endMs > n.startMs)).length;
-    const msg = `Book ${preview.length} session${preview.length === 1 ? "" : "s"} for ${WHO[who]} on ${CALS.find((x) => x[0] === c)[1]}?` + (clashes ? `\n\n${clashes} of them overlap bookings by someone else. Overlaps on the same calendar are split equally and flagged for review.` : "");
+    const msg = `Book ${open ? "a weekly booking with no end date (" + preview.length + " sessions in the next year)" : preview.length + " session" + (preview.length === 1 ? "" : "s")} for ${WHO[who]} on ${CALS.find((x) => x[0] === c)[1]}?` + (clashes ? `\n\n${clashes} of them overlap bookings by someone else. Overlaps on the same calendar are split equally and flagged for review.` : "");
     if (!window.confirm(msg)) return;
     await set(ref(db, `cic/calendars/${c}/${e.id}`), e);
     audit(`calendar ${c} add`, e);
-    setR1(null); setR2(null); setNote("");
+    setR1(null); setR2(null); setNote(""); setRepeat(false);
   };
   const removeEntry = async (id) => {
     const e = toArr(cal[c]).find((x) => x.id === id);
@@ -139,6 +144,7 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
           <button style={ghost} onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button>
           <div style={{ marginLeft: "auto", display: "flex", gap: 12, fontSize: 12, color: "#aabbcc" }}>
             {Object.entries(WHO).map(([k, v]) => <span key={k}><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: WCOL[k], marginRight: 5 }} />{v}</span>)}
+            <span style={{ color: "#f59e0b" }}>● Today</span>
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "34px repeat(7, 1fr)", gap: 3 }}>
@@ -167,7 +173,7 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
       {canEdit && (
         <div style={C.card}>
           <h3 style={C.h}>Book on {CALS.find((x) => x[0] === c)[1]}</h3>
-          <div style={C.muted}>1. Pick who. 2. Click a start date, then an end date on the calendar (click one day twice for a single day, or use WK for a whole week or the button below for the whole month). 3. Set the times and days. 4. Book.</div>
+          <div style={C.muted}>1. Pick who. 2. Click a start date, then an end date (click one day twice for a single day, or use WK for a whole week, or the month button). With only a start date picked you can tick "repeat weekly". 3. Set the times and days. 4. Book.</div>
           <div style={{ display: "flex", gap: 8, margin: "12px 0", flexWrap: "wrap" }}>
             {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => setWho(k)} style={{ ...chip(who === k, WCOL[k]), border: `2px solid ${WCOL[k]}` }}>{v}</button>)}
             <button style={ghost} onClick={pickMonth}>Select whole month</button>
@@ -179,11 +185,12 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
           </div>
           <div style={{ display: "flex", gap: 6, margin: "10px 0", flexWrap: "wrap", alignItems: "center" }}>
             <span style={{ ...C.label, margin: "0 6px 0 0" }}>Days</span>
-            {[1, 2, 3, 4, 5, 6, 0].map((i) => { const on = days.includes(i); return <button key={i} onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i])} style={chip(on)}>{DAYS[i]}</button>; })}
-            <button style={ghost} onClick={() => setDays([1, 2, 3, 4, 5])}>Mon–Fri</button>
-            <button style={ghost} onClick={() => setDays([0, 1, 2, 3, 4, 5, 6])}>Every day</button>
+            {[1, 2, 3, 4, 5, 6, 0].map((i) => { const on = days.includes(i); return <button key={i} onClick={() => { setDays(on ? days.filter((x) => x !== i) : [...days, i]); if (r1 && r1 === to) setRepeat(true); }} style={chip(on)}>{DAYS[i]}</button>; })}
+            <button style={ghost} onClick={() => { setDays([1, 2, 3, 4, 5]); if (r1 && r1 === to) setRepeat(true); }}>Mon–Fri</button>
+            <button style={ghost} onClick={() => { setDays([0, 1, 2, 3, 4, 5, 6]); if (r1 && r1 === to) setRepeat(true); }}>Every day</button>
           </div>
-          <div style={{ ...C.muted, marginBottom: 10 }}>{r1 ? `${r1}${to !== r1 ? " to " + to : ""} · ${WHO[who]} · ${start}–${end}${to !== r1 ? " · " + days.map((d) => DAYS[d]).join(" ") : ""} → ${preview.length} session${preview.length === 1 ? "" : "s"}` : "No dates picked yet."}</div>
+          {r1 && r1 === to && <label style={{ ...C.muted, display: "block", marginBottom: 8, cursor: "pointer" }}><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> Repeat on the days above every week from {r1}, with no end date (untick for just this one day)</label>}
+          <div style={{ ...C.muted, marginBottom: 10 }}>{r1 ? `${r1}${open ? " onwards" : to !== r1 ? " to " + to : ""} · ${WHO[who]} · ${start}–${end}${r1 !== to || repeat ? " · " + days.map((d) => DAYS[d]).join(" ") : ""} → ${open ? "repeats weekly" : preview.length + " session" + (preview.length === 1 ? "" : "s")}` : "No dates picked yet."}</div>
           <button style={primary} onClick={book}>+ Book</button>
           {r1 && <button style={{ ...ghost, marginLeft: 8 }} onClick={() => { setR1(null); setR2(null); }}>Clear dates</button>}
         </div>
