@@ -243,7 +243,7 @@ export function allocate(meter, cal, params) {
         else { openUnbooked = { type: "unbooked", day: k, startMs: s, endMs: e, kwh: kwh - base, note: "Meter rise with no booking. Discuss with Just Football before any charge." }; flags.push(openUnbooked); }
       }
       rec.cost = { jf: 0, hmw: 0, cic: 0 };
-      const r = rateAt(s, rates);
+      const r = rateAt(s, rates) + (+params.levyPence || 0); // unit rate plus Climate Change Levy, pence per kWh
       for (const p of rec.parts) p.pence = p.kwh * r;
       for (const w of ["jf", "hmw", "cic"]) rec.cost[w] = (rec[w] * r) / 100;
       slots.push(rec);
@@ -281,7 +281,7 @@ export function buildInvoice(result, params, who = "jf") {
   const standing = { total: r2(result.standing.total), pct, net: r2(result.standing[who]) };
   const net = r2(usageNet + standing.net);
   const vat = r2((net * (params.vatPct || 0)) / 100);
-  return { who, period: { from: result.params.from, to: result.params.to }, lines, usageNet, standing, net, vatPct: params.vatPct || 0, vat, gross: r2(net + vat), kwh: Math.round(result.kwh[who] * 100) / 100 };
+  return { who, levyPence: +params.levyPence || 0, period: { from: result.params.from, to: result.params.to }, lines, usageNet, standing, net, vatPct: params.vatPct || 0, vat, gross: r2(net + vat), kwh: Math.round(result.kwh[who] * 100) / 100 };
 }
 
 export function invoiceCsv(inv) {
