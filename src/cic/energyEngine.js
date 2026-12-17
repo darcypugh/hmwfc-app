@@ -48,6 +48,12 @@ export function parseStamp(s) {
   if (!s) return null;
   let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/);
   if (m) return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
+  // "Mon 09 Nov 2026 00:00", "9 November 2026 14:30" (weekday optional)
+  m = s.match(/^(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
+  if (m) {
+    const mi = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m[2].slice(0, 3).toLowerCase());
+    if (mi >= 0) return new Date(+m[3], mi, +m[1], +(m[4] || 0), +(m[5] || 0));
+  }
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) { const d = new Date(s); return isNaN(d) ? null : d; }
   return null;
 }
@@ -62,7 +68,7 @@ export function guessMapping(rows) {
     return { mode: "wide", header, dateCol: Math.max(dateCol, 0), firstSlotCol: Math.max(dateCol, 0) + 1, unit: "kwh" };
   }
   const names = header ? first.map((c) => c.toLowerCase()) : [];
-  let tsCol = names.findIndex((n) => /start|interval|time|date/.test(n));
+  let tsCol = names.findIndex((n) => /start|interval|time|date|period/.test(n));
   let kwhCol = names.findIndex((n) => /kwh|consum|usage|value|reading/.test(n));
   if (tsCol < 0) tsCol = 0;
   if (kwhCol < 0 || kwhCol === tsCol) kwhCol = first.findIndex((_, i) => i !== tsCol);
