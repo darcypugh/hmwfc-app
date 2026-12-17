@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { initializeApp } from "firebase/app";
 import { getDatabase, ref, onValue, set, update, runTransaction } from "firebase/database";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
+import CicSection, { emailKey as cicEmailKey } from "./cic/CicSection";
 import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from "firebase/storage";
 
 const firebaseConfig = {
@@ -2085,6 +2086,8 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [showFanLogin, setShowFanLogin] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [cicRole, setCicRole] = useState(null);
+  const [cicOpen, setCicOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [squadView, setSquadView] = useState("current");
   const [sortBy, setSortBy] = useState("goals");
@@ -2170,6 +2173,16 @@ export default function App() {
     return () => unsub();
   }, []);
   
+  // HMWFC CIC role (only people added in the CIC Access tab get one)
+  useEffect(() => {
+    if (!fanUser || !fanUser.email) { setCicRole(null); return; }
+    const unsub = onValue(ref(db, `cicAccess/${cicEmailKey(fanUser.email)}`), (snap) => {
+      const v = snap.val();
+      setCicRole(v && ["admin", "finance", "checks"].includes(v.role) ? v.role : null);
+    }, () => setCicRole(null));
+    return () => unsub();
+  }, [fanUser]);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       if (!user) {
@@ -2502,6 +2515,7 @@ export default function App() {
       {showLogin && <AdminLogin onSuccess={() => { setShowLogin(false); setAdminOpen(true); }} onClose={() => setShowLogin(false)} />}
       {showFanLogin && <FanLogin onClose={() => setShowFanLogin(false)} />}
       {adminOpen && <AdminPanel data={data} onUpdate={updateSection} onClose={() => setAdminOpen(false)} />}
+      {cicOpen && cicRole && fanUser && <CicSection db={db} user={fanUser} role={cicRole} fixtures={data.fixtures} onClose={() => setCicOpen(false)} />}
 
       {menuOpen && (
         <>
@@ -2597,6 +2611,7 @@ export default function App() {
                     <div style={{ position: "absolute", top: 44, right: 0, background: "#191740", border: "1px solid #347ebf33", borderRadius: 10, overflow: "hidden", zIndex: 400, minWidth: 160, boxShadow: "0 8px 30px #00000066" }}>
                       <button onClick={() => { navigate("My Account"); setProfileMenuOpen(false); }} style={{ display: "block", width: "100%", background: "none", border: "none", color: "#aabbcc", fontFamily: "Barlow Condensed, sans-serif", fontWeight: 700, fontSize: 13, letterSpacing: 1, padding: "12px 16px", cursor: "pointer", textAlign: "left" }}>👤 My Account</button>
                       {fanProfile?.passUnlocked && <button onClick={() => { navigate("Wells Season Pass"); setProfileMenuOpen(false); }} style={{ display: "block", width: "100%", background: "none", border: "none", color: "#aabbcc", fontFamily: "Barlow Condensed, sans-serif", fontWeight: 700, fontSize: 13, letterSpacing: 1, padding: "12px 16px", cursor: "pointer", textAlign: "left", borderTop: "1px solid #ffffff0f" }}>🎟️ My Season Pass</button>}
+                      {cicRole && <button onClick={() => { setCicOpen(true); setProfileMenuOpen(false); }} style={{ display: "block", width: "100%", background: "none", border: "none", color: "#10b981", fontFamily: "Barlow Condensed, sans-serif", fontWeight: 700, fontSize: 13, letterSpacing: 1, padding: "12px 16px", cursor: "pointer", textAlign: "left", borderTop: "1px solid #ffffff0f" }}>🏛 HMWFC CIC</button>}
                       {isAdmin && <button onClick={() => { setAdminOpen(true); setProfileMenuOpen(false); }} style={{ display: "block", width: "100%", background: "none", border: "none", color: "#f59e0b", fontFamily: "Barlow Condensed, sans-serif", fontWeight: 700, fontSize: 13, letterSpacing: 1, padding: "12px 16px", cursor: "pointer", textAlign: "left", borderTop: "1px solid #ffffff0f" }}>⚙ Admin Panel</button>}
                       <button onClick={() => { signOut(auth); setIsAdmin(false); setProfileMenuOpen(false); }} style={{ display: "block", width: "100%", background: "none", border: "none", color: "#ef4444", fontFamily: "Barlow Condensed, sans-serif", fontWeight: 700, fontSize: 13, letterSpacing: 1, padding: "12px 16px", cursor: "pointer", textAlign: "left", borderTop: "1px solid #ffffff0f" }}>Sign out</button>
                     </div>
