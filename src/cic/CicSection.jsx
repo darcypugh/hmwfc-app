@@ -294,7 +294,7 @@ function cycleFor(cycleDay, back = 0, today = new Date()) {
   return { from: E.dayKey(from), to: E.dayKey(end) };
 }
 
-function InvoiceView({ inv, onCsv }) {
+function InvoiceView({ inv, onCsv, onPdf }) {
   return (
     <div>
       <div style={{ overflowX: "auto" }}>
@@ -310,9 +310,67 @@ function InvoiceView({ inv, onCsv }) {
           </tbody>
         </table>
       </div>
+      {onPdf && <button style={{ ...primary, marginTop: 10, marginRight: 8 }} onClick={onPdf}>📄 Invoice PDF</button>}
       <button style={{ ...ghost, marginTop: 10 }} onClick={onCsv}>⬇ Download CSV</button>
     </div>
   );
+}
+
+const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const longDate = (d) => `${E.dayLabel(E.dayKey(d))}`;
+
+// Opens a print-ready invoice in a new tab. Use the browser's Print > Save as PDF (on a phone: Share > Print or Save as PDF).
+function openInvoicePdf(inv, meta = {}) {
+  const issued = new Date(); const due = new Date(issued.getTime() + 14 * 86400000);
+  const draft = !(meta.status === "approved" || meta.status === "issued");
+  const rows = inv.lines.map((l) => `<tr><td>${esc(E.dayLabel(l.day))}</td><td>${esc(l.label)}</td><td>${hhmm(l.from)}–${hhmm(l.to)}</td><td class="r">${l.kwh.toFixed(2)}</td><td class="r">${l.rate}p</td><td class="r">${gbp(l.net)}</td></tr>`).join("");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Just Football electricity ${esc(inv.period.from)} to ${esc(inv.period.to)}</title>
+<style>
+ @page { size: A4; margin: 0; }
+ * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+ body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12px; line-height: 1.45; }
+ .head { width: 100%; display: block; }
+ .body { padding: 6mm 16mm 14mm; }
+ h1 { font-size: 24px; margin: 0; color: #0b1f4b; } h2 { font-size: 12px; margin: 16px 0 5px; text-transform: uppercase; letter-spacing: .6px; color: #0b1f4b; }
+ .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+ .tag { display: inline-block; padding: 2px 8px; border: 1px solid #b45309; color: #b45309; font-weight: bold; border-radius: 3px; margin-bottom: 4px; }
+ table { width: 100%; border-collapse: collapse; margin-top: 6px; } th { text-align: left; font-size: 11px; border-bottom: 1px solid #999; padding: 5px 6px; background: #eef4fb; }
+ td { padding: 4px 6px; border-bottom: 1px solid #e5e5e5; } .r { text-align: right; } .tot td { font-weight: bold; border-bottom: none; }
+ .grand td { font-size: 14px; border-top: 2px solid #0b1f4b; } .muted { color: #555; font-size: 11px; }
+ .box { border: 1px solid #0b1f4b; border-radius: 4px; padding: 8px 12px; margin-top: 6px; } .ref { font-size: 14px; font-weight: bold; color: #0b1f4b; }
+ tr { page-break-inside: avoid; }
+</style></head><body>
+<img class="head" id="hd" src="${window.location.origin}/invoice-header.jpg" alt="Hemsworth Miners Welfare FC">
+<div class="body">
+<div class="row"><div><h1>INVOICE</h1><div><b>Hemsworth Miners Welfare Football Club CIC</b></div><div class="muted">Hemsworth MWFC MDC Sports Stadium, Wakefield Road, Pontefract WF9 5AJ<br>VAT registration number: 893120624</div></div>
+<div style="text-align:right">${draft ? '<div class="tag">DRAFT, NOT YET APPROVED</div>' : ""}<div>Invoice date: ${longDate(issued)}</div><div>Payment due: ${longDate(due)}</div>${meta.id ? `<div class="muted">Invoice ref: ${esc(String(meta.id).toUpperCase())}</div>` : ""}</div></div>
+<h2>Invoice to</h2><div>Just Football</div>
+<h2>For</h2><div>Electricity used at the clubhouse and grounds, ${esc(E.dayLabel(inv.period.from))} to ${esc(E.dayLabel(inv.period.to))}</div>
+<h2>Charges</h2>
+<table><thead><tr><th>Date</th><th>What</th><th>Time</th><th class="r">kWh</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${rows}
+<tr><td colspan="5">Share of the standing charge: ${(inv.standing.pct * 100).toFixed(1)}% of ${gbp(inv.standing.total)} (your share of the electricity used in the period)</td><td class="r">${gbp(inv.standing.net)}</td></tr>
+<tr class="tot"><td colspan="5">Net</td><td class="r">${gbp(inv.net)}</td></tr>
+<tr><td colspan="5">VAT ${inv.vatPct}%</td><td class="r">${gbp(inv.vat)}</td></tr>
+<tr class="tot grand"><td colspan="5">Total due</td><td class="r">${gbp(inv.gross)}</td></tr></tbody></table>
+<h2>How this was worked out</h2>
+<div class="muted">Usage comes from the half-hourly electricity meter. A fixed always-on load (cameras, cellar cooling, fridges and standby) is taken off every half hour and is not charged to Just Football. What remains is charged to the party booked on the floodlight or building calendar for that time, at the unit rates on the CIC's supplier contract${inv.levyPence ? ` including Climate Change Levy of ${inv.levyPence}p per kWh` : ""}. ${inv.kwh.toFixed(1)} kWh in total.</div>
+<h2>How to pay</h2>
+<div class="box">
+ <div>Please pay within 14 days of the invoice date by bank transfer to:</div>
+ <div style="margin-top:4px"><b>Account name:</b> HEMSWORTH MINERS WELFARE FOOTBALL CLUB CIC<br><b>Sort code:</b> 40-35-34 &nbsp;&nbsp; <b>Account number:</b> 44385608</div>
+ <div class="ref" style="margin-top:6px">Payment reference: JF-Utilities-Usage</div>
+</div>
+<div class="muted" style="margin-top:8px">Please raise any queries within 7 days of receiving this invoice.${meta.approvalNote ? ` Approved: ${esc(meta.approvalNote)}.` : ""}</div>
+</div></body></html>`;
+  const w = window.open("", "_blank");
+  if (!w) return alert("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
+  w.document.open(); w.document.write(html); w.document.close();
+  // Print once the letterhead has loaded (or after 2.5 seconds regardless).
+  let printed = false;
+  const go = () => { if (printed) return; printed = true; try { w.focus(); w.print(); } catch (e) { /* user can print manually */ } };
+  const img = w.document.getElementById("hd");
+  if (img) { if (img.complete) setTimeout(go, 200); else { img.onload = go; img.onerror = go; } }
+  setTimeout(go, 2500);
 }
 
 function download(name, text) {
@@ -517,7 +575,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
 
           <div style={C.card}>
             <h3 style={C.h}>5 · Invoice to Just Football (draft)</h3>
-            {res.noPrice ? <div style={{ ...C.muted, color: "#f59e0b" }}>No unit rate entered yet, so there is no invoice. Just Football used {kwhf(res.r.kwh.jf)} kWh ({res.r.kwh.total ? ((res.r.kwh.jf / res.r.kwh.total) * 100).toFixed(1) : 0}% of the total). Enter the rates above and press Calculate to produce the invoice.</div> : <InvoiceView inv={res.inv} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(res.inv))} />}
+            {res.noPrice ? <div style={{ ...C.muted, color: "#f59e0b" }}>No unit rate entered yet, so there is no invoice. Just Football used {kwhf(res.r.kwh.jf)} kWh ({res.r.kwh.total ? ((res.r.kwh.jf / res.r.kwh.total) * 100).toFixed(1) : 0}% of the total). Enter the rates above and press Calculate to produce the invoice.</div> : <InvoiceView inv={res.inv} onPdf={() => openInvoicePdf(res.inv, { status: "draft", id: openId })} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(res.inv))} />}
             {canEdit && !res.noPrice && <div style={{ marginTop: 12 }}><button style={primary} onClick={saveDraft}>💾 Save as draft</button>{openId && <span style={{ ...C.muted, marginLeft: 10 }}>Saved. Approve it below.</span>}</div>}
           </div>
         </>
@@ -534,7 +592,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
             <div style={{ marginTop: 10 }}>
               {b.approvalNote && <div style={C.muted}>Approved by {b.approvedBy}: {b.approvalNote}</div>}
               {b.overrideReason && <div style={C.muted}>Override reason: {b.overrideReason}</div>}
-              {b.invoice && <InvoiceView inv={b.invoice} onCsv={() => download(`JF-electricity-${b.period.from}-to-${b.period.to}.csv`, E.invoiceCsv(b.invoice))} />}
+              {b.invoice && <InvoiceView inv={b.invoice} onPdf={() => openInvoicePdf(b.invoice, { status: b.status, id: b.id, approvalNote: b.approvalNote })} onCsv={() => download(`JF-electricity-${b.period.from}-to-${b.period.to}.csv`, E.invoiceCsv(b.invoice))} />}
               {canEdit && (
                 <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
                   {b.status === "draft" && <button style={primary} onClick={() => setStatus(b, "approved")}>Mark committee-approved</button>}
