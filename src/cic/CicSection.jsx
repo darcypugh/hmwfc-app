@@ -301,7 +301,7 @@ function InvoiceView({ inv, onCsv }) {
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead><tr><th style={C.th}>DATE</th><th style={C.th}>WHAT</th><th style={C.th}>TIME</th><th style={{ ...C.th, textAlign: "right" }}>kWh</th><th style={{ ...C.th, textAlign: "right" }}>RATE</th><th style={{ ...C.th, textAlign: "right" }}>AMOUNT</th></tr></thead>
           <tbody>
-            {inv.lines.map((l, i) => <tr key={i}><td style={C.td}>{l.day}</td><td style={C.td}>{l.label}</td><td style={C.td}>{hhmm(l.from)}–{hhmm(l.to)}</td><td style={{ ...C.td, textAlign: "right" }}>{l.kwh.toFixed(2)}</td><td style={{ ...C.td, textAlign: "right" }}>{l.rate}p</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(l.net)}</td></tr>)}
+            {inv.lines.map((l, i) => <tr key={i}><td style={C.td}>{E.dayLabel(l.day)}</td><td style={C.td}>{l.label}</td><td style={C.td}>{hhmm(l.from)}–{hhmm(l.to)}</td><td style={{ ...C.td, textAlign: "right" }}>{l.kwh.toFixed(2)}</td><td style={{ ...C.td, textAlign: "right" }}>{l.rate}p</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(l.net)}</td></tr>)}
             <tr><td style={C.td} colSpan={3}>Standing charge share: {(inv.standing.pct * 100).toFixed(1)}% of {gbp(inv.standing.total)} (your share of the kWh used in the period)</td><td style={C.td} /><td style={C.td} /><td style={{ ...C.td, textAlign: "right" }}>{gbp(inv.standing.net)}</td></tr>
             {inv.levyPence > 0 && <tr><td style={{ ...C.td, color: "#8899bb" }} colSpan={6}>Rates shown include Climate Change Levy of {inv.levyPence}p per kWh.</td></tr>}
             <tr><td style={{ ...C.td, fontWeight: 700 }} colSpan={5}>Net</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(inv.net)}</td></tr>
@@ -335,8 +335,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   const [loadOv, setLoadOv] = useState({ p1: "", p2: "" });
   const [baseOv, setBaseOv] = useState("");
   const [reason, setReason] = useState("");
-  const [confirmed, setConfirmed] = useState([]);
-  const [dismissed, setDismissed] = useState([]);
+  const [assignments, setAssignments] = useState({}); // review decisions: flag key -> "jf" | "hmw" | "cic"
   const [res, setRes] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [supplierBill, setSupplierBill] = useState("");
@@ -373,7 +372,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     base: baseUsed != null ? baseUsed : baseMap,
     loads: { p1: loadOv.p1 !== "" ? +loadOv.p1 : measured.p1?.load ?? 0, p2: loadOv.p2 !== "" ? +loadOv.p2 : measured.p2?.load ?? 0 },
     rates: rates.map((r) => ({ ...r, pence: +r.pence || 0 })),
-    standingPencePerDay: +standing || 0, standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), vatPct: +vat || 0, levyPence: +levy || 0, confirmed,
+    standingPencePerDay: +standing || 0, standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), vatPct: +vat || 0, levyPence: +levy || 0, assignments,
   });
 
   const calc = () => {
@@ -389,7 +388,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   };
   const meterWithKeys = (m) => { const o = {}; for (const k of Object.keys(m)) o[k] = m[k]; return o; };
 
-  useEffect(() => { if (res) calc(); /* recalc when confirmations change */ }, [confirmed]); // eslint-disable-line
+  useEffect(() => { if (res) calc(); /* recalc when review decisions change */ }, [assignments]); // eslint-disable-line
 
   const log = (action, detail) => push(ref(db, "cic/audit"), { at: Date.now(), by: user.email, action, detail });
   const saveDraft = async () => {
@@ -397,7 +396,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     await set(ref(db, `cic/bills/${id}`), {
       id, type: "electricity", status: "draft", period: { from, to }, createdBy: user.email, updatedAt: Date.now(),
       params: { ...res.p, base: baseUsed != null ? baseUsed : res.p.base },
-      supplierBillTotal: supplierBill, overrideReason: reason, confirmed, dismissed,
+      supplierBillTotal: supplierBill, overrideReason: reason, assignments,
       invoice: res.inv, summary: { kwh: res.r.kwh, cost: res.r.cost, standing: res.r.standing },
     });
     setOpenId(id); log("bill draft saved", { id, from, to });
@@ -409,7 +408,10 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   };
 
   const needsReason = loadOv.p1 !== "" || loadOv.p2 !== "" || baseOv !== "";
-  const pending = res ? res.r.flags.filter((f) => !(f.type !== "nomatch" && dismissed.includes(flagKey(f)))) : [];
+  const reviewList = res ? [...res.r.flags].sort((a, b) => a.startMs - b.startMs) : [];
+  const unassigned = reviewList.filter((f) => !f.assigned).length;
+  const assign = (f, who) => setAssignments((a) => { const n = { ...a }; if (n[f.key] === who) delete n[f.key]; else n[f.key] = who; return n; });
+  const assignAll = (type, who) => setAssignments((a) => { const n = { ...a }; for (const f of reviewList) if (f.type === type) n[f.key] = who; return n; });
   const monthList = toArr(bills).sort((a, b) => (b.period?.from || "").localeCompare(a.period?.from || ""));
   const frozen = (b) => b.status === "approved" || b.status === "issued";
 
@@ -466,14 +468,39 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
             </tbody>
           </table>
           {needsReason && <Field label="Reason for manual override (recorded with the bill)"><input style={C.input} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
-          <button style={{ ...primary, marginTop: 12 }} onClick={() => { setConfirmed([]); setDismissed([]); setOpenId(null); setTimeout(calc, 0); }}>Calculate</button>
+          <button style={{ ...primary, marginTop: 12 }} onClick={() => { setAssignments({}); setOpenId(null); setTimeout(calc, 0); }}>Calculate</button>
         </div>
       )}
 
       {res && (
         <>
           <div style={C.card}>
-            <h3 style={C.h}>3 · Who used what ({res.r.params.from} to {res.r.params.to})</h3>
+            <h3 style={C.h}>3 · Review list ({unassigned} to decide{reviewList.length - unassigned ? `, ${reviewList.length - unassigned} assigned` : ""})</h3>
+            <div style={C.muted}>Check these before the totals below. For each one, choose who pays for the extra usage. Click again to undo. Anything left alone follows the default shown.</div>
+            {reviewList.length === 0 && <div style={{ ...C.muted, marginTop: 8 }}>Nothing to review. Every meter rise matches a booking.</div>}
+            {canEdit && ["unbooked", "overlap", "nomatch"].filter((t) => reviewList.some((f) => f.type === t)).map((t) => (
+              <div key={t} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "10px 0 0" }}>
+                <span style={{ ...C.muted, minWidth: 170 }}>All {t === "unbooked" ? "rises with no booking" : t === "overlap" ? "overlapping bookings" : "booked sessions with no rise"} →</span>
+                {Object.entries(WHO).map(([k, v]) => <button key={k} style={{ ...ghost, padding: "5px 10px", border: `1px solid ${WCOL[k]}` }} onClick={() => assignAll(t, k)}>{v}</button>)}
+              </div>
+            ))}
+            {reviewList.slice(0, 100).map((f, i) => (
+              <div key={f.key + i} style={{ borderBottom: "1px solid #ffffff0f", padding: "10px 0", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <div style={{ flex: 1, minWidth: 220 }}>
+                  <div style={{ fontSize: 13, color: "#fff", fontWeight: 700 }}>{f.type === "unbooked" ? "Rise with no booking" : f.type === "nomatch" ? "Booked, no rise on the meter" : "Overlapping bookings"} · {E.dayLabel(f.day)} {hhmm(f.startMs)}–{hhmm(f.endMs)}{f.pitch ? ` · ${f.pitch === "p1" ? "Pitch One" : "Pitch Two"}` : ""}</div>
+                  <div style={C.muted}>{f.note}{f.kwh ? ` (${f.kwh.toFixed(1)} kWh above always-on)` : ""}</div>
+                  <div style={{ ...C.muted, color: f.assigned ? WCOL[f.assigned] : "#f59e0b" }}>{f.assigned ? `Assigned to ${WHO[f.assigned]}` : f.type === "unbooked" ? "Default: charged to the CIC" : f.type === "nomatch" ? "Default: held, not charged" : "Default: split equally"}</div>
+                </div>
+                {canEdit && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => assign(f, k)} style={{ ...ghost, padding: "6px 10px", background: f.assigned === k ? WCOL[k] : "#ffffff11", color: f.assigned === k ? "#fff" : "#aabbcc", border: `1px solid ${WCOL[k]}` }}>{v}</button>)}
+                </div>}
+              </div>
+            ))}
+            {reviewList.length > 100 && <div style={C.muted}>…and {reviewList.length - 100} more. Use the "All…" buttons above for the rest.</div>}
+          </div>
+
+          <div style={C.card}>
+            <h3 style={C.h}>4 · Who used what ({res.r.params.from} to {res.r.params.to})</h3>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead><tr><th style={C.th}>WHO</th><th style={{ ...C.th, textAlign: "right" }}>kWh</th><th style={{ ...C.th, textAlign: "right" }}>SHARE</th><th style={{ ...C.th, textAlign: "right" }}>USAGE £</th><th style={{ ...C.th, textAlign: "right" }}>STANDING £</th><th style={{ ...C.th, textAlign: "right" }}>TOTAL £</th><th style={C.th}>TREATMENT</th></tr></thead>
               <tbody>
@@ -486,23 +513,6 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
             {res.r.missing > 0 && <div style={{ ...C.muted, color: "#f59e0b", marginTop: 8 }}>⚠ {res.r.missing} half hours in this period have no meter reading and are not included.</div>}
             {supplierBill !== "" && <div style={{ ...C.muted, marginTop: 8 }}>Supplier bill £{(+supplierBill).toFixed(2)} vs calculated total {gbp(res.r.cost.total + res.r.standing.total)} (difference {gbp(+supplierBill - (res.r.cost.total + res.r.standing.total))}, usually VAT, rounding or missing readings).</div>}
             <div style={{ ...C.muted, marginTop: 8 }}>Hemsworth's share is not invoiced. It is shown so the CIC can record the support it gives the club, which must be disclosed in the CIC34 report and agreed by the board.</div>
-          </div>
-
-          <div style={C.card}>
-            <h3 style={C.h}>4 · Review list ({pending.length})</h3>
-            {pending.length === 0 && <div style={C.muted}>Nothing to review. Every meter rise matches a booking.</div>}
-            {pending.slice(0, 80).map((f, i) => (
-              <div key={i} style={{ borderBottom: "1px solid #ffffff0f", padding: "8px 0", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <div style={{ flex: 1, minWidth: 200 }}>
-                  <div style={{ fontSize: 13, color: "#fff", fontWeight: 700 }}>{f.type === "unbooked" ? "Rise with no booking" : f.type === "nomatch" ? "Booked, no rise on the meter" : "Overlapping bookings"} · {f.day} {hhmm(f.startMs)}–{hhmm(f.endMs)}{f.pitch ? ` · ${f.pitch === "p1" ? "Pitch One" : "Pitch Two"}` : ""}</div>
-                  <div style={C.muted}>{f.note}{f.kwh ? ` (${f.kwh.toFixed(1)} kWh above always-on)` : ""}</div>
-                </div>
-                {canEdit && f.type === "nomatch" && <button style={ghost} onClick={() => setConfirmed([...confirmed, f.key])}>Confirm and charge</button>}
-                {canEdit && f.type !== "nomatch" && <button style={ghost} onClick={() => setDismissed([...dismissed, flagKey(f)])}>Reviewed</button>}
-              </div>
-            ))}
-            {pending.length > 80 && <div style={C.muted}>…and {pending.length - 80} more.</div>}
-            <div style={{ ...C.muted, marginTop: 8 }}>Unbooked rises are not charged. Talk to Just Football, then add a booking to the calendar (one-off) if it should be billed and recalculate.</div>
           </div>
 
           <div style={C.card}>
@@ -540,7 +550,6 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     </div>
   );
 }
-const flagKey = (f) => `${f.type}|${f.day}|${f.startMs}`;
 
 // ── Access (admin only) ─────────────────────────────────────────────────────
 function Access({ db, access, user }) {
