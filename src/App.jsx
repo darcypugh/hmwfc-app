@@ -2114,18 +2114,22 @@ export default function App() {
   const [pullY, setPullY] = useState(0);
   const [pulling, setPulling] = useState(false);
   const touchStartY = useRef(0);
+  const noPull = useRef(false); // true while a touch started inside the CIC overlay
   const PULL_THRESHOLD = 80;
 
   useEffect(() => {
     const onTouchStart = (e) => {
+      noPull.current = !!(e.target && e.target.closest && e.target.closest("[data-no-pull]"));
       if (window.scrollY === 0) touchStartY.current = e.touches[0].clientY;
     };
     const onTouchMove = (e) => {
+      if (noPull.current) return;
       if (window.scrollY !== 0) return;
       const dy = e.touches[0].clientY - touchStartY.current;
       if (dy > 0) setPullY(Math.min(dy, PULL_THRESHOLD + 20));
     };
     const onTouchEnd = () => {
+      if (noPull.current) { noPull.current = false; setPullY(0); return; }
       if (pullY >= PULL_THRESHOLD) {
         setPulling(true);
         setTimeout(() => { window.location.reload(); }, 300);

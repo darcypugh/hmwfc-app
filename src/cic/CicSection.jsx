@@ -916,7 +916,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
   }, [db, role, canData]);
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "#060514", zIndex: 100, display: "flex", flexDirection: "column" }}>
+    <div data-no-pull="1" style={{ position: "fixed", inset: 0, background: "#060514", zIndex: 100, display: "flex", flexDirection: "column", overscrollBehavior: "contain" }}>
       <div style={{ background: "#191740", borderBottom: "2px solid #347ebf44", padding: narrow ? "12px 14px" : "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
         <div>
           <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 18, fontWeight: 900, color: "#347ebf" }}>HMWFC CIC</div>
@@ -927,7 +927,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
       <div style={{ background: "#191740", borderBottom: "1px solid #ffffff0f", padding: narrow ? "0 6px" : "0 24px", display: "flex", gap: 4, overflowX: "auto", flexShrink: 0 }}>
         {tabs.map((s) => <button key={s} onClick={() => setTab(s)} style={{ ...C.btn, borderRadius: 0, borderBottom: tab === s ? "2px solid #347ebf" : "2px solid transparent", color: tab === s ? "#347ebf" : "#8899bb", background: "none", padding: "12px 16px" }}>{s}</button>)}
       </div>
-      <div style={{ flex: 1, overflowY: "auto", padding: narrow ? 12 : 24, paddingBottom: 80 }}>
+      <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: narrow ? 12 : 24, paddingBottom: 80 }}>
         {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} settings={settings} />}
         {tab === "Calendars" && <Calendars db={db} cal={cal} canEdit={role === "admin"} fixtures={fixtures} user={user} />}
         {tab === "Access" && role === "admin" && <Access db={db} access={access} user={user} />}
