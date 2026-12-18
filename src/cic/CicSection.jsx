@@ -862,78 +862,230 @@ function ReviewCard({ f, i, n, note0, assigned, canEdit, onPick, onSkip, onBack,
 
 // ── Compliance checks ────────────────────────────────────────────────────────
 // Suggested starting list. Remove anything the building does not have, and confirm intervals with your fire risk assessor.
+// mode: "self" = a volunteer can do it and tick it off. "pro" = a qualified contractor must do it, so we record who and keep their certificate.
 const FREQ = { weekly: { label: "Weekly", days: 7, soon: 2 }, monthly: { label: "Monthly", months: 1, soon: 7 }, annual: { label: "Yearly", months: 12, soon: 30 }, biennial: { label: "Every 2 years", months: 24, soon: 45 }, fiveyear: { label: "Every 5 years", months: 60, soon: 90 } };
 const FREQ_ORDER = ["weekly", "monthly", "annual", "biennial", "fiveyear"];
+const FIRE_LAW = "Regulatory Reform (Fire Safety) Order 2005: you must keep fire safety equipment in efficient working order.";
 const CHECK_SEED = [
-  ["Fire", "weekly", "Fire alarm test", "Test one call point (a different one each week). Check the panel shows no faults."],
-  ["Fire", "weekly", "Fire exits, doors and extinguishers walk-round", "Exits clear and unlocked, fire doors close fully, exit signs lit, extinguishers in place."],
-  ["Water", "weekly", "Legionella: run little-used taps and showers", "Run each for a couple of minutes and record it."],
-  ["Fire", "monthly", "Emergency lighting test", "Short flash test. Note any light that fails."],
-  ["Fire", "monthly", "Extinguisher visual check", "Pins and seals intact, gauges in the green, service tags in date."],
-  ["Bar and licensing", "monthly", "Cellar gas (CO2) check", "CO2 detector working, bottles secured, no leaks on pipework."],
-  ["Building and insurance", "monthly", "First aid kits and accident book", "Kits stocked and in date. Accident book accessible."],
-  ["Fire", "annual", "Fire alarm service (competent person)", "Engineer service visit and certificate."],
-  ["Fire", "annual", "Emergency lighting full service", "Full-duration test by a competent person, with certificate."],
-  ["Fire", "annual", "Fire extinguisher service", "Annual contractor service and tags."],
-  ["Fire", "annual", "Fire risk assessment review", "Review after any change to the building or how it is used."],
-  ["Fire", "annual", "Fire drill", "Practise an evacuation and record how long it took."],
-  ["Electrical and gas", "annual", "Gas safety certificate (kitchen and boiler)", "Gas Safe engineer certificate for every gas appliance."],
-  ["Electrical and gas", "annual", "PAT testing of portable appliances", "Suggested yearly. The risk assessment can set a different interval."],
-  ["Bar and licensing", "annual", "Premises licence and DPS check", "Summary displayed, full licence on site, DPS details correct, Challenge 25 notices up, refusals and incident books in use."],
-  ["Building and insurance", "annual", "Insurance renewal (public and employers' liability)", "Certificate displayed if you have employees."],
-  ["Building and insurance", "annual", "Asbestos register check", "Check known materials have not deteriorated."],
-  ["CIC admin", "annual", "CIC34 report and accounts to Companies House", "Filed together each financial year."],
-  ["CIC admin", "annual", "Confirmation statement (Companies House)", "Check the company details are still right."],
-  ["Water", "biennial", "Legionella risk assessment review", "The law sets no interval. Review it when anything changes."],
-  ["Electrical and gas", "fiveyear", "Electrical installation report (EICR)", "Fixed wiring inspection. Your electrician may set a shorter interval."],
+  ["Fire", "weekly", "Fire alarm test", "self", FIRE_LAW, ["Warn anyone in the building before you test", "Test one call point (a different one each week) and the alarm sounds", "The alarm can be heard in every area of the building", "The control panel shows no faults", "Silence and reset the panel afterwards"]],
+  ["Fire", "weekly", "Fire exits, doors and extinguishers walk-round", "self", FIRE_LAW + " Escape routes must be kept clear and usable at all times.", ["Every fire exit is unlocked and clear of obstructions", "Fire doors close fully and are not wedged open", "Exit signs are lit and undamaged", "Every extinguisher is in its place and not blocked"]],
+  ["Water", "weekly", "Legionella: run little-used taps and showers", "self", "HSE Legionella ACoP L8: control measures such as flushing little-used outlets must be carried out and recorded.", ["Run each little-used tap and shower for at least two minutes", "Note any that are not working or look or smell wrong"]],
+  ["Fire", "monthly", "Emergency lighting test", "self", FIRE_LAW + " Emergency lighting needs a short monthly test, recorded.", ["Run the short flash test on every emergency light", "Every light comes on, and none is damaged or blocked", "Report any failed light to your electrician"]],
+  ["Fire", "monthly", "Extinguisher visual check", "self", FIRE_LAW, ["Safety pin and tamper seal intact", "Gauge (if fitted) is in the green", "No visible damage, and the service tag is in date", "Each one is mounted or standing where it should be"]],
+  ["Bar and licensing", "monthly", "Cellar gas (CO2) check", "self", "Health and Safety at Work Act 1974 and COSHH: the risk from CO2 in cellars must be controlled.", ["CO2 detector is working (test button if fitted)", "Gas bottles are chained or secured upright", "No hiss or leak from regulators or pipework", "Cellar is ventilated and nobody is left working alone in it"]],
+  ["Building and insurance", "monthly", "First aid kits and accident book", "self", "Health and Safety (First-Aid) Regulations 1981: adequate first aid equipment must be provided.", ["First aid kits are fully stocked and in date", "Accident book is in place and easy to reach", "Any accidents since the last check are recorded (RIDDOR reported if needed)"]],
+  ["Fire", "annual", "Fire alarm service", "pro", FIRE_LAW + " The standard (BS 5839-1) expects a competent person to service the system, usually every 6 or 12 months.", []],
+  ["Fire", "annual", "Emergency lighting full service", "pro", FIRE_LAW + " A full-duration test by a competent person is needed once a year.", []],
+  ["Fire", "annual", "Fire extinguisher service", "pro", FIRE_LAW + " Annual service to BS 5306-3 by a competent engineer.", []],
+  ["Fire", "annual", "Fire risk assessment review", "pro", "Fire Safety Order 2005: you must have a fire risk assessment and keep it up to date. Use a competent assessor.", []],
+  ["Fire", "annual", "Fire drill", "self", "Fire Safety Order 2005: people must know what to do in a fire. Practise the evacuation at least yearly.", ["Everyone evacuated to the assembly point", "Roll call or headcount completed", "Time taken to clear the building recorded in the notes", "Any problems noted for the fire risk assessment"]],
+  ["Electrical and gas", "annual", "Gas safety certificate", "pro", "Gas Safety (Installation and Use) Regulations 1998: commercial catering and heating appliances must be checked yearly by a Gas Safe registered engineer.", []],
+  ["Electrical and gas", "annual", "PAT testing of portable appliances", "pro", "Electricity at Work Regulations 1989: portable equipment must be maintained safe. There is no fixed interval, so yearly is suggested.", []],
+  ["Bar and licensing", "annual", "Premises licence and DPS check", "self", "Licensing Act 2003: the licence summary must be displayed, the full licence kept on site, and the DPS details must be correct.", ["Premises licence summary is displayed", "Full licence is kept on the premises", "Designated Premises Supervisor details are correct and their personal licence is valid", "Challenge 25 notices are displayed", "Refusals book and incident book are in use and up to date"]],
+  ["Building and insurance", "annual", "Insurance renewal (public and employers' liability)", "pro", "Employers' Liability (Compulsory Insurance) Act 1969: you need at least 5 million pounds of cover if you have any employees, and the certificate should be displayed.", []],
+  ["Building and insurance", "annual", "Asbestos register check", "self", "Control of Asbestos Regulations 2012: the duty to manage asbestos in non-domestic buildings.", ["Asbestos register or survey is on site", "Known materials have been looked at and have not been damaged", "Anyone doing building work has seen the register first"]],
+  ["CIC admin", "annual", "CIC34 report and accounts to Companies House", "self", "Companies (Audit, Investigations and Community Enterprise) Act 2004: a CIC must file a CIC34 community interest company report with its accounts each year.", ["Accounts prepared and approved by the directors", "CIC34 report completed and signed", "Both filed at Companies House (attach the filing receipt)"]],
+  ["CIC admin", "annual", "Confirmation statement (Companies House)", "self", "Companies Act 2006: a confirmation statement must be filed at least once every 12 months.", ["Company details, directors and registered office checked", "Confirmation statement filed (attach the receipt)"]],
+  ["Water", "biennial", "Legionella risk assessment review", "pro", "HSE Legionella ACoP L8: a risk assessment must be in place and reviewed regularly, and whenever anything changes. Use a competent person.", []],
+  ["Electrical and gas", "fiveyear", "Electrical installation report (EICR)", "pro", "Electricity at Work Regulations 1989: the fixed wiring must be kept safe. Inspection every 5 years is standard, and your electrician may advise sooner.", []],
 ];
+const SEED_INFO = {}; CHECK_SEED.forEach(([group, freq, name, mode, law, req]) => { SEED_INFO[name] = { mode, law, req }; });
+const infoOf = (c) => { const i = SEED_INFO[c.name] || {}; return { mode: c.mode || i.mode || "self", law: c.law || i.law || "", req: c.req || i.req || [] }; };
+
+const prettyName = (email) => !email ? "" : email.split("@")[0].split(/[._-]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+const whoName = (u) => (u && (u.displayName || "").trim()) || prettyName(u && u.email);
 const addFreqDate = (k, freq) => {
   const f = FREQ[freq] || FREQ.annual; const d = E.parseDay(k);
   return f.days ? E.dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + f.days)) : E.dayKey(new Date(d.getFullYear(), d.getMonth() + f.months, d.getDate()));
 };
 function checkStatus(c, todayK) {
+  const f = FREQ[c.freq] || FREQ.annual;
+  const due = c.lastDone ? (c.nextDue || addFreqDate(c.lastDone, c.freq)) : null;
+  if (c.lastResult === "fail") return { state: "fail", due };
   if (!c.lastDone) return { state: "none", due: null };
-  const due = addFreqDate(c.lastDone, c.freq); const f = FREQ[c.freq] || FREQ.annual;
   if (due < todayK) return { state: "overdue", due };
   const soonK = E.dayKey(new Date(E.parseDay(todayK).getTime() + f.soon * 86400000));
   return { state: due <= soonK ? "soon" : "ok", due };
 }
-const CHK_COL = { overdue: "#ef4444", soon: "#f59e0b", ok: "#10b981", none: "#8899bb" };
-const CHK_TXT = { overdue: "Overdue", soon: "Due soon", ok: "In date", none: "No date yet" };
+const CHK_COL = { fail: "#ef4444", overdue: "#ef4444", soon: "#f59e0b", ok: "#10b981", none: "#8899bb" };
+const CHK_TXT = { fail: "Action needed", overdue: "Overdue", soon: "Due soon", ok: "In date", none: "No date yet" };
+const needsAction = (st) => st === "fail" || st === "overdue" || st === "soon";
+
+async function uploadCert(file, checkId) {
+  const { getStorage, ref: sRef, uploadBytes, getDownloadURL } = await import("firebase/storage");
+  const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, "_");
+  const path = `cic-checks/${checkId}/${Date.now()}_${safe}`;
+  const r = sRef(getStorage(), path);
+  await uploadBytes(r, file, { contentType: file.type || undefined });
+  return { url: await getDownloadURL(r), name: file.name, path };
+}
+
+function Row({ k, children }) {
+  return <div style={{ display: "flex", gap: 10, padding: "6px 0", fontSize: 13 }}><div style={{ width: 92, color: "#8899bb", flexShrink: 0 }}>{k}</div><div style={{ flex: 1, color: "#dde6f5", minWidth: 0, wordBreak: "break-word" }}>{children}</div></div>;
+}
+const inp = { ...C.input, minHeight: 46, fontSize: 16, minWidth: 0, WebkitAppearance: "none" };
 
 function Checks({ db, user, role, checks }) {
   const canEdit = role === "admin" || role === "checks";
   const [openId, setOpenId] = useState(null);
-  const [doneDate, setDoneDate] = useState(E.dayKey(new Date()));
-  const [note, setNote] = useState("");
+  const [form, setForm] = useState(false);
+  const todayK = E.dayKey(new Date());
+  const blank = { date: todayK, note: "", ticks: {}, company: "", engineer: "", phone: "", certNo: "", nextDue: "", result: "pass", file: null, busy: false };
+  const [f, setF] = useState(blank);
   const [nName, setNName] = useState("");
   const [nFreq, setNFreq] = useState("monthly");
-  const todayK = E.dayKey(new Date());
+  const [nMode, setNMode] = useState("self");
   const list = useMemo(() => Object.entries(checks || {}).map(([id, c]) => ({ ...c, id, st: checkStatus(c, todayK) })), [checks, todayK]);
-  const count = (st) => list.filter((c) => c.st.state === st).length;
-  const rank = { overdue: 0, soon: 1, none: 2, ok: 3 };
+  const count = (st) => list.filter((c) => c.st.state === st || (st === "overdue" && c.st.state === "fail")).length;
+  const rank = { fail: 0, overdue: 0, soon: 1, none: 2, ok: 3 };
+  const fmt = (k) => k ? `${shortDay(k)} ${k.slice(0, 4)}` : "";
+  const set1 = (patch) => setF((x) => ({ ...x, ...patch }));
 
   const seed = async () => {
     const patch = {};
-    CHECK_SEED.forEach(([group, freq, name, how]) => { const id = uid(); patch[`cic/checks/${id}`] = { group, freq, name, how, lastDone: null, createdAt: Date.now() }; });
+    CHECK_SEED.forEach(([group, freq, name, mode, law, req]) => { patch[`cic/checks/${uid()}`] = { group, freq, name, mode, law, req, lastDone: null, createdAt: Date.now() }; });
     await update(ref(db), patch);
   };
-  const open = (c) => { setOpenId(openId === c.id ? null : c.id); setDoneDate(todayK); setNote(""); };
-  const markDone = async (c) => {
-    if (!doneDate) return alert("Pick the date it was done.");
-    if (doneDate > todayK) return alert("That date is in the future.");
-    await update(ref(db, `cic/checks/${c.id}`), { lastDone: doneDate, lastBy: user.email, lastNote: note.trim() || null });
-    await push(ref(db, `cic/checks/${c.id}/log`), { date: doneDate, by: user.email, note: note.trim() || null, at: Date.now() });
-    setOpenId(null);
+  const open = (c) => { setOpenId(openId === c.id ? null : c.id); setForm(false); setF(blank); };
+
+  const submit = async (c) => {
+    const info = infoOf(c); const pro = info.mode === "pro";
+    if (!f.date) return alert("Pick the date it was done.");
+    if (f.date > todayK) return alert("That date is in the future.");
+    const fail = pro ? f.result === "fail" : false;
+    if (pro) {
+      if (!f.company.trim()) return alert("Enter the contractor or company who did the work.");
+      if (!f.file) return alert("Attach the completed certificate or report (a photo or PDF).");
+    }
+    setF((x) => ({ ...x, busy: true }));
+    try {
+      const cert = f.file ? await uploadCert(f.file, c.id) : null;
+      const by = whoName(user);
+      const base = { date: f.date, by: user.email, byName: by, note: f.note.trim() || null, at: Date.now(), cert };
+      const contractor = pro ? { company: f.company.trim(), engineer: f.engineer.trim() || null, phone: f.phone.trim() || null, certNo: f.certNo.trim() || null } : null;
+      await push(ref(db, `cic/checks/${c.id}/log`), { ...base, contractor, result: fail ? "fail" : "pass", nextDue: f.nextDue || null });
+      if (fail) await update(ref(db, `cic/checks/${c.id}`), { lastResult: "fail", failNote: f.note.trim() || null, failDate: f.date, failByName: by });
+      else await update(ref(db, `cic/checks/${c.id}`), { lastDone: f.date, lastBy: user.email, lastByName: by, lastNote: base.note, lastResult: "pass", lastContractor: contractor, lastCert: cert, nextDue: f.nextDue || null, failNote: null, failDate: null, failByName: null });
+      setForm(false); setF(blank);
+    } catch (e) { alert("Could not save: " + (e && e.message ? e.message : e)); setF((x) => ({ ...x, busy: false })); }
   };
-  const setFreq = (c, f) => update(ref(db, `cic/checks/${c.id}`), { freq: f });
+  const submitSelf = async (c, pass) => {
+    const info = infoOf(c);
+    if (!f.date) return alert("Pick the date it was done.");
+    if (f.date > todayK) return alert("That date is in the future.");
+    if (pass && info.req.some((_, i) => !f.ticks[i])) return alert("Tick every item to pass this check. If something is wrong, use 'Report a problem' instead.");
+    if (!pass && !f.note.trim()) return alert("Say what the problem is in the notes so it can be fixed.");
+    setF((x) => ({ ...x, busy: true }));
+    try {
+      const cert = f.file ? await uploadCert(f.file, c.id) : null;
+      const by = whoName(user);
+      await push(ref(db, `cic/checks/${c.id}/log`), { date: f.date, by: user.email, byName: by, note: f.note.trim() || null, at: Date.now(), cert, result: pass ? "pass" : "fail" });
+      if (pass) await update(ref(db, `cic/checks/${c.id}`), { lastDone: f.date, lastBy: user.email, lastByName: by, lastNote: f.note.trim() || null, lastResult: "pass", lastCert: cert, lastContractor: null, nextDue: null, failNote: null, failDate: null, failByName: null });
+      else await update(ref(db, `cic/checks/${c.id}`), { lastResult: "fail", failNote: f.note.trim(), failDate: f.date, failByName: by });
+      setForm(false); setF(blank);
+    } catch (e) { alert("Could not save: " + (e && e.message ? e.message : e)); setF((x) => ({ ...x, busy: false })); }
+  };
+  const setFreq = (c, fr) => update(ref(db, `cic/checks/${c.id}`), { freq: fr });
   const remove = async (c) => { if (window.confirm(`Remove "${c.name}"?`)) { await set(ref(db, `cic/checks/${c.id}`), null); setOpenId(null); } };
   const addCheck = async () => {
     if (!nName.trim()) return alert("Give the check a name.");
-    await set(ref(db, `cic/checks/${uid()}`), { group: "Other", freq: nFreq, name: nName.trim(), how: "", lastDone: null, createdAt: Date.now() });
+    await set(ref(db, `cic/checks/${uid()}`), { group: "Other", freq: nFreq, mode: nMode, name: nName.trim(), lastDone: null, createdAt: Date.now() });
     setNName("");
   };
-  const fmt = (k) => `${shortDay(k)} ${k.slice(0, 4)}`;
+
+  const Detail = ({ c }) => {
+    const info = infoOf(c); const pro = info.mode === "pro";
+    const lc = c.lastContractor; const cert = c.lastCert;
+    const history = Object.values(c.log || {}).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 6);
+    return (
+      <div style={{ padding: "0 0 14px" }}>
+        <div style={{ background: "#0d0c22", borderRadius: 10, padding: "6px 12px", marginBottom: 12 }}>
+          <Row k="Last done">{c.lastDone ? fmt(c.lastDone) : <span style={{ color: "#8899bb" }}>Not recorded yet</span>}</Row>
+          <Row k="Done by">{c.lastDone ? (c.lastByName || prettyName(c.lastBy) || "Unknown") : "-"}</Row>
+          <Row k="Notes">{c.lastNote || <span style={{ color: "#8899bb" }}>None</span>}</Row>
+          {pro && c.lastDone && <>
+            <Row k="Contractor">{lc ? [lc.company, lc.engineer].filter(Boolean).join(", ") : "-"}{lc && lc.phone ? ` (${lc.phone})` : ""}</Row>
+            {lc && lc.certNo && <Row k="Certificate no.">{lc.certNo}</Row>}
+          </>}
+          {cert && <Row k="Certificate"><a href={cert.url} target="_blank" rel="noreferrer" style={{ color: "#6aa8ff" }}>{cert.name || "Open"}</a></Row>}
+          {c.st.due && <Row k="Next due">{fmt(c.st.due)}</Row>}
+          {c.lastResult === "fail" && <Row k="Problem"><span style={{ color: "#ef4444" }}>{c.failNote || "Reported"}</span><div style={C.muted}>{c.failByName || ""}{c.failDate ? ` · ${fmt(c.failDate)}` : ""}</div></Row>}
+        </div>
+
+        {!form && <>
+          {canEdit && <button style={big} onClick={() => { setForm(true); setF(blank); }}>{pro ? "Log contractor visit" : "Complete check"}</button>}
+          {history.length > 0 && <details style={{ marginTop: 12 }}>
+            <summary style={{ ...C.muted, cursor: "pointer", minHeight: 32 }}>History ({history.length})</summary>
+            {history.map((h, i) => <div key={i} style={{ padding: "8px 0", borderTop: "1px solid #ffffff0f", fontSize: 13, color: "#dde6f5" }}>
+              <b style={{ color: h.result === "fail" ? "#ef4444" : "#10b981" }}>{h.result === "fail" ? "Problem" : "Passed"}</b> · {fmt(h.date)} · {h.byName || prettyName(h.by)}
+              {h.contractor && h.contractor.company ? ` · ${h.contractor.company}` : ""}
+              {h.note ? <div style={C.muted}>{h.note}</div> : null}
+              {h.cert && <a href={h.cert.url} target="_blank" rel="noreferrer" style={{ color: "#6aa8ff", fontSize: 12 }}>{h.cert.name || "Certificate"}</a>}
+            </div>)}
+          </details>}
+          {role === "admin" && <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <select style={{ ...C.input, flex: 1, minHeight: 44 }} value={c.freq} onChange={(e) => setFreq(c, e.target.value)}>{FREQ_ORDER.map((k) => <option key={k} value={k}>{FREQ[k].label}</option>)}</select>
+            <button style={danger} onClick={() => remove(c)}>Remove</button>
+          </div>}
+        </>}
+
+        {form && !pro && <div>
+          <h3 style={C.h}>{c.name}</h3>
+          {info.law && <div style={{ ...C.muted, marginBottom: 10 }}><b style={{ color: "#aabbcc" }}>Why it is required:</b> {info.law}</div>}
+          <label style={C.label}>To pass, confirm every item</label>
+          {(info.req.length ? info.req : ["The check has been carried out as described"]).map((t, i) => (
+            <label key={i} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: "12px 10px", marginBottom: 6, background: f.ticks[i] ? "#10b98118" : "#0d0c22", border: `1px solid ${f.ticks[i] ? "#10b98166" : "#ffffff14"}`, borderRadius: 10, cursor: "pointer", minHeight: 48 }}>
+              <input type="checkbox" checked={!!f.ticks[i]} onChange={(e) => set1({ ticks: { ...f.ticks, [i]: e.target.checked } })} style={{ width: 22, height: 22, flexShrink: 0, marginTop: 1 }} />
+              <span style={{ color: "#dde6f5", fontSize: 14, lineHeight: 1.4 }}>{t}</span>
+            </label>
+          ))}
+          <label style={{ ...C.label, marginTop: 12 }}>Date done</label>
+          <input type="date" style={inp} value={f.date} onChange={(e) => set1({ date: e.target.value })} />
+          <label style={{ ...C.label, marginTop: 12 }}>Notes (optional, but needed if reporting a problem)</label>
+          <textarea style={{ ...inp, minHeight: 70, resize: "vertical" }} value={f.note} onChange={(e) => set1({ note: e.target.value })} placeholder="e.g. light 3 in the corridor replaced" />
+          <label style={{ ...C.label, marginTop: 12 }}>Photo or document (optional)</label>
+          <input type="file" accept="image/*,.pdf" style={{ ...C.muted, width: "100%" }} onChange={(e) => set1({ file: e.target.files && e.target.files[0] })} />
+          <div style={{ ...C.muted, margin: "12px 0 8px" }}>Signing off as <b style={{ color: "#fff" }}>{whoName(user)}</b></div>
+          <button style={big} disabled={f.busy} onClick={() => submitSelf(c, true)}>{f.busy ? "Saving..." : "Pass and sign off"}</button>
+          <button style={{ ...danger, width: "100%", minHeight: 46, marginTop: 8, borderRadius: 12 }} disabled={f.busy} onClick={() => submitSelf(c, false)}>Report a problem</button>
+          <button style={{ ...bigGhost, marginTop: 8 }} onClick={() => setForm(false)}>Cancel</button>
+        </div>}
+
+        {form && pro && <div>
+          <h3 style={C.h}>{c.name}</h3>
+          <div style={{ background: "#f59e0b18", border: "1px solid #f59e0b55", borderRadius: 10, padding: 12, marginBottom: 12, fontSize: 13, color: "#f7d9a0", lineHeight: 1.5 }}>
+            This must be done by a qualified or competent person, not a volunteer. Enter who did the work and attach their completed certificate or report.
+          </div>
+          {info.law && <div style={{ ...C.muted, marginBottom: 12 }}><b style={{ color: "#aabbcc" }}>Why it is required:</b> {info.law}</div>}
+          <label style={C.label}>Contractor or company *</label>
+          <input style={inp} value={f.company} onChange={(e) => set1({ company: e.target.value })} placeholder="e.g. Yorkshire Fire Protection Ltd" />
+          <label style={{ ...C.label, marginTop: 12 }}>Engineer name</label>
+          <input style={inp} value={f.engineer} onChange={(e) => set1({ engineer: e.target.value })} placeholder="Name of the person who attended" />
+          <label style={{ ...C.label, marginTop: 12 }}>Phone number</label>
+          <input style={inp} inputMode="tel" value={f.phone} onChange={(e) => set1({ phone: e.target.value })} />
+          <label style={{ ...C.label, marginTop: 12 }}>Certificate or report number</label>
+          <input style={inp} value={f.certNo} onChange={(e) => set1({ certNo: e.target.value })} />
+          <label style={{ ...C.label, marginTop: 12 }}>Date of visit *</label>
+          <input type="date" style={inp} value={f.date} onChange={(e) => set1({ date: e.target.value })} />
+          <label style={{ ...C.label, marginTop: 12 }}>Next due date on the certificate (optional)</label>
+          <input type="date" style={inp} value={f.nextDue} onChange={(e) => set1({ nextDue: e.target.value })} />
+          <div style={{ ...C.muted, marginTop: 4 }}>Leave blank to use the usual interval ({FREQ[c.freq].label.toLowerCase()}).</div>
+          <label style={{ ...C.label, marginTop: 12 }}>Completed certificate or report * (photo or PDF)</label>
+          <input type="file" accept="image/*,.pdf" style={{ ...C.muted, width: "100%" }} onChange={(e) => set1({ file: e.target.files && e.target.files[0] })} />
+          {f.file && <div style={{ ...C.muted, marginTop: 4 }}>{f.file.name}</div>}
+          <label style={{ ...C.label, marginTop: 12 }}>Result</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            {[["pass", "Passed"], ["fail", "Action needed"]].map(([v, t]) => <button key={v} onClick={() => set1({ result: v })} style={{ ...ghost, flex: 1, minHeight: 46, borderRadius: 10, ...(f.result === v ? { background: v === "pass" ? "#10b98133" : "#ef444433", color: "#fff", border: `1px solid ${v === "pass" ? "#10b981" : "#ef4444"}` } : {}) }}>{t}</button>)}
+          </div>
+          <label style={{ ...C.label, marginTop: 12 }}>Notes (optional)</label>
+          <textarea style={{ ...inp, minHeight: 70, resize: "vertical" }} value={f.note} onChange={(e) => set1({ note: e.target.value })} placeholder="e.g. 2 extinguishers replaced, re-test in 3 months" />
+          <div style={{ ...C.muted, margin: "12px 0 8px" }}>Recorded by <b style={{ color: "#fff" }}>{whoName(user)}</b></div>
+          <button style={big} disabled={f.busy} onClick={() => submit(c)}>{f.busy ? "Uploading..." : "Save contractor visit"}</button>
+          <button style={{ ...bigGhost, marginTop: 8 }} onClick={() => setForm(false)}>Cancel</button>
+        </div>}
+      </div>
+    );
+  };
 
   return (
     <div style={wrap}>
@@ -951,39 +1103,23 @@ function Checks({ db, user, role, checks }) {
               <div style={{ fontSize: 11, color: "#8899bb" }}>{CHK_TXT[st]}</div>
             </div>)}
           </div>
-          {FREQ_ORDER.map((f) => {
-            const rows = list.filter((c) => c.freq === f).sort((a, b) => rank[a.st.state] - rank[b.st.state] || (a.name || "").localeCompare(b.name || ""));
+          {FREQ_ORDER.map((fr) => {
+            const rows = list.filter((c) => c.freq === fr).sort((a, b) => rank[a.st.state] - rank[b.st.state] || (a.name || "").localeCompare(b.name || ""));
             if (!rows.length) return null;
             return (
-              <div key={f} style={C.card}>
-                <h3 style={C.h}>{FREQ[f].label}</h3>
+              <div key={fr} style={C.card}>
+                <h3 style={C.h}>{FREQ[fr].label}</h3>
                 {rows.map((c) => (
                   <div key={c.id} style={{ borderTop: "1px solid #ffffff0f" }}>
                     <div onClick={() => open(c)} style={{ display: "flex", gap: 10, alignItems: "center", padding: "12px 0", cursor: "pointer", minHeight: 48 }}>
                       <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: CHK_COL[c.st.state] }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ color: "#fff", fontSize: 14 }}>{c.name}</div>
-                        <div style={C.muted}>{c.group}{c.lastDone ? ` · last done ${fmt(c.lastDone)}` : " · date to be added"}{c.st.due ? ` · due ${fmt(c.st.due)}` : ""}</div>
+                        <div style={C.muted}>{c.group}{infoOf(c).mode === "pro" ? " · contractor" : ""}{c.lastDone ? ` · last done ${fmt(c.lastDone)}` : " · date to be added"}</div>
                       </div>
                       <span style={{ fontSize: 11, fontWeight: 700, color: CHK_COL[c.st.state], whiteSpace: "nowrap" }}>{CHK_TXT[c.st.state]}</span>
                     </div>
-                    {openId === c.id && (
-                      <div style={{ padding: "0 0 14px" }}>
-                        {c.how && <div style={{ ...C.muted, marginBottom: 10 }}>{c.how}</div>}
-                        {c.lastBy && <div style={{ ...C.muted, marginBottom: 10 }}>Last signed off by {c.lastBy}{c.lastNote ? `: ${c.lastNote}` : ""}</div>}
-                        {canEdit && (<>
-                          <label style={C.label}>Date done</label>
-                          <input type="date" style={{ ...C.input, minHeight: 48, fontSize: 16, minWidth: 0, WebkitAppearance: "none" }} value={doneDate} onChange={(e) => setDoneDate(e.target.value)} />
-                          <label style={{ ...C.label, marginTop: 10 }}>Note (optional)</label>
-                          <input style={{ ...C.input, minHeight: 46, fontSize: 16 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. all passed, light 3 replaced" />
-                          <button style={{ ...big, marginTop: 12 }} onClick={() => markDone(c)}>Mark as done</button>
-                          {role === "admin" && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                            <select style={{ ...C.input, flex: 1, minHeight: 44 }} value={c.freq} onChange={(e) => setFreq(c, e.target.value)}>{FREQ_ORDER.map((k) => <option key={k} value={k}>{FREQ[k].label}</option>)}</select>
-                            <button style={danger} onClick={() => remove(c)}>Remove</button>
-                          </div>}
-                        </>)}
-                      </div>
-                    )}
+                    {openId === c.id && Detail({ c })}
                   </div>
                 ))}
               </div>
@@ -992,11 +1128,12 @@ function Checks({ db, user, role, checks }) {
           {canEdit && (
             <div style={C.card}>
               <h3 style={C.h}>Add a check</h3>
-              <input style={{ ...C.input, minHeight: 46, fontSize: 16 }} placeholder="e.g. Defibrillator check" value={nName} onChange={(e) => setNName(e.target.value)} />
+              <input style={inp} placeholder="e.g. Defibrillator check" value={nName} onChange={(e) => setNName(e.target.value)} />
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                 <select style={{ ...C.input, flex: 1, minHeight: 46 }} value={nFreq} onChange={(e) => setNFreq(e.target.value)}>{FREQ_ORDER.map((k) => <option key={k} value={k}>{FREQ[k].label}</option>)}</select>
-                <button style={{ ...primary, minHeight: 46 }} onClick={addCheck}>Add</button>
+                <select style={{ ...C.input, flex: 1, minHeight: 46 }} value={nMode} onChange={(e) => setNMode(e.target.value)}><option value="self">Done in-house</option><option value="pro">Needs a contractor</option></select>
               </div>
+              <button style={{ ...big, marginTop: 8 }} onClick={addCheck}>Add</button>
             </div>
           )}
         </>
@@ -1053,7 +1190,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
   const narrow = useNarrow();
 
   useEffect(() => sub(db, "cic/checks", (v) => setChecks(v || {})), [db]);
-  const alertN = useMemo(() => { const k = E.dayKey(new Date()); return Object.values(checks).filter((c) => { const st = checkStatus(c, k).state; return st === "overdue" || st === "soon"; }).length; }, [checks]);
+  const alertN = useMemo(() => { const k = E.dayKey(new Date()); return Object.values(checks).filter((c) => { const st = checkStatus(c, k).state; return needsAction(st); }).length; }, [checks]);
 
   useEffect(() => {
     if (!canData) return;
