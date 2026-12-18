@@ -17,6 +17,20 @@ const primary = { ...C.btn, background: "#347ebf", color: "#fff" };
 const ghost = { ...C.btn, background: "#ffffff11", color: "#aabbcc", border: "1px solid #ffffff15" };
 const danger = { ...C.btn, background: "#ef444422", color: "#ef4444", border: "1px solid #ef444444" };
 
+const big = { ...primary, width: "100%", minHeight: 50, fontSize: 16, borderRadius: 12 };
+const bigGhost = { ...ghost, width: "100%", minHeight: 48, fontSize: 15, borderRadius: 12 };
+const wrap = { maxWidth: 560, margin: "0 auto" };
+// Supplier contract defaults (Valda, from 11 Sep 2026). Change them under the gear in Energy only if the supplier or tariff changes.
+const DEFAULTS = { cycleDay: 11, standing: 1416, vat: 20, levy: 0.801, grace: 15, rates: [{ start: "00:00", end: "07:00", pence: 26.78 }, { start: "07:00", end: "24:00", pence: 38.58 }] };
+function useNarrow() {
+  const [n, setN] = useState(() => typeof window !== "undefined" && window.innerWidth < 640);
+  useEffect(() => { const f = () => setN(window.innerWidth < 640); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  return n;
+}
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const shortDay = (k) => `${+k.slice(8)} ${MON3[+k.slice(5, 7) - 1]}`;
+const shortRange = (a, b) => `${shortDay(a)} to ${shortDay(b)} ${b.slice(0, 4)}`;
+
 const WHO = { jf: "Just Football", hmw: "Hemsworth", cic: "HMWFC CIC" };
 const CALS = [["p1", "Pitch One floodlights"], ["p2", "Pitch Two floodlights"], ["bld", "Building"]];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -59,7 +73,9 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const [r1, setR1] = useState(null);
   const [r2, setR2] = useState(null);
   const [sel, setSel] = useState(null);
-  const [repeat, setRepeat] = useState(false);
+  const [repeat, setRepeat] = useState(false); // no end date: repeat weekly
+  const [adding, setAdding] = useState(false);
+  const narrow = useNarrow();
   const fx = useMemo(() => fixtureEntries(fixtures), [fixtures]);
   const entries = useMemo(() => [...toArr(cal[c]), ...(c === "p2" ? fx : [])], [cal, c, fx]);
   const y = month.getFullYear(), m = month.getMonth();
@@ -81,16 +97,15 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const inRange = (k) => r1 && k >= r1 && k <= to;
   const onDay = (k) => {
     setSel(k);
-    if (!canEdit) return;
+    if (!canEdit || !adding) return;
     if (!r1 || r2) { setR1(k); setR2(null); }
     else if (k < r1) { setR2(r1); setR1(k); }
     else setR2(k);
   };
   const pickWeek = (w) => { const ks = w.filter(Boolean); setR1(ks[0]); setR2(ks[ks.length - 1]); setSel(ks[0]); };
-  const pickMonth = () => { setR1(firstKey); setR2(lastKey); };
   const shift = (n) => { setMonth(new Date(y, m + n, 1)); };
 
-  const open = r1 && r1 === to && repeat; // one start date, repeating weekly with no end
+  const open = !!r1 && repeat; // repeating weekly with no end date
   const horizon = r1 ? E.dayKey(new Date(E.parseDay(r1).getTime() + 365 * 86400000)) : null;
   const rangeEnd = open ? horizon : to;
   const draft = () => {
@@ -105,6 +120,7 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const book = async () => {
     if (!r1) return alert("Click a start date on the calendar, then an end date (click the same day twice for one day).");
     if (start >= end) return alert("The end time must be after the start time.");
+    if (to < r1) return alert("The end date is before the start date.");
     if ((r1 !== to || repeat) && !days.length) return alert("Pick at least one weekday.");
     const e = { ...draft(), id: uid(), note, addedBy: user.email };
     const existing = E.expandSessions(entries, r1, rangeEnd);
@@ -113,7 +129,7 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
     if (!window.confirm(msg)) return;
     await set(ref(db, `cic/calendars/${c}/${e.id}`), e);
     audit(`calendar ${c} add`, e);
-    setR1(null); setR2(null); setNote(""); setRepeat(false);
+    setR1(null); setR2(null); setNote(""); setRepeat(false); setAdding(false);
   };
   const removeEntry = async (id) => {
     const e = toArr(cal[c]).find((x) => x.id === id);
@@ -128,94 +144,107 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const selSessions = sel ? sessionsByDay[sel] || [] : [];
   const selCancels = sel ? toArr(cal[c]).filter((x) => x.cancel && x.date === sel) : [];
   const todayKey = E.dayKey(new Date());
-  const chip = (on, col) => ({ ...ghost, padding: "6px 12px", background: on ? col || "#347ebf" : "#ffffff11", color: on ? "#fff" : "#aabbcc" });
+  const chip = (on, col) => ({ ...ghost, padding: "6px 12px", minHeight: 40, background: on ? col || "#347ebf" : "#ffffff11", color: on ? "#fff" : "#aabbcc" });
+  const calName = CALS.find((x) => x[0] === c)[1];
+  const cellH = narrow ? 46 : 64;
+  const startAdd = () => { setAdding(true); if (!r1) { setR1(sel || todayKey); setR2(null); } };
+  const cancelAdd = () => { setAdding(false); setR1(null); setR2(null); setRepeat(false); };
 
   return (
-    <div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
-        {CALS.map(([k, t]) => <button key={k} onClick={() => { setC(k); setR1(null); setR2(null); setSel(null); }} style={chip(c === k)}>{t}</button>)}
+    <div style={wrap}>
+      <div style={{ display: "flex", background: "#ffffff0d", borderRadius: 12, padding: 3, marginBottom: 12 }}>
+        {CALS.map(([k, t]) => <button key={k} onClick={() => { setC(k); setR1(null); setR2(null); setSel(null); setAdding(false); }} style={{ flex: 1, minHeight: 44, border: "none", borderRadius: 10, fontFamily: "Barlow Condensed, sans-serif", fontWeight: 700, fontSize: 14, letterSpacing: 0.5, cursor: "pointer", background: c === k ? "#347ebf" : "transparent", color: c === k ? "#fff" : "#8899bb" }}>{k === "p1" ? "Pitch 1" : k === "p2" ? "Pitch 2" : "Building"}</button>)}
       </div>
 
       <div style={C.card}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
-          <button style={ghost} onClick={() => shift(-1)}>◀</button>
-          <div style={{ ...C.h, margin: 0, minWidth: 150, textAlign: "center" }}>{MONTHS[m]} {y}</div>
-          <button style={ghost} onClick={() => shift(1)}>▶</button>
-          <button style={ghost} onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 12, fontSize: 12, color: "#aabbcc" }}>
-            {Object.entries(WHO).map(([k, v]) => <span key={k}><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: WCOL[k], marginRight: 5 }} />{v}</span>)}
-            <span style={{ color: "#f59e0b" }}>● Today</span>
-          </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+          <button style={{ ...ghost, minHeight: 44, minWidth: 44 }} aria-label="Previous month" onClick={() => shift(-1)}>◀</button>
+          <div style={{ ...C.h, margin: 0, flex: 1, textAlign: "center" }}>{MONTHS[m]} {y}</div>
+          <button style={{ ...ghost, minHeight: 44, minWidth: 44 }} aria-label="Next month" onClick={() => shift(1)}>▶</button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "34px repeat(7, 1fr)", gap: 3 }}>
-          <div />
-          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} style={{ ...C.th, textAlign: "center", padding: "4px 0", border: "none" }}>{d.toUpperCase()}</div>)}
+        <div style={{ display: "grid", gridTemplateColumns: canEdit && !narrow ? "34px repeat(7, 1fr)" : "repeat(7, 1fr)", gap: narrow ? 2 : 3 }}>
+          {canEdit && !narrow && <div />}
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} style={{ ...C.th, textAlign: "center", padding: "4px 0", border: "none" }}>{narrow ? d[0] : d.toUpperCase()}</div>)}
           {weeks.map((w, wi) => (
             <div key={wi} style={{ display: "contents" }}>
-              {canEdit ? <button title="Select this whole week" onClick={() => pickWeek(w)} style={{ ...ghost, padding: 0, fontSize: 10, minHeight: 64 }}>WK</button> : <div />}
+              {canEdit && !narrow && <button title="Select this whole week" onClick={() => { if (!adding) setAdding(true); pickWeek(w); }} style={{ ...ghost, padding: 0, fontSize: 10, minHeight: cellH }}>WK</button>}
               {w.map((k, di) => {
-                if (!k) return <div key={di} style={{ minHeight: 64 }} />;
+                if (!k) return <div key={di} style={{ minHeight: cellH }} />;
                 const ss = sessionsByDay[k] || []; const on = inRange(k);
+                const whos = [...new Set(ss.map((x) => x.who))];
                 return (
-                  <div key={di} onClick={() => onDay(k)} style={{ minHeight: 64, background: on ? "#347ebf33" : "#0d0c22", border: k === sel ? "1px solid #fff" : on ? "1px solid #347ebf" : k === todayKey ? "1px solid #f59e0b88" : "1px solid #ffffff10", borderRadius: 6, padding: 3, cursor: "pointer", overflow: "hidden" }}>
-                    <div style={{ fontSize: 11, color: k === todayKey ? "#f59e0b" : "#8899bb", fontWeight: 700, marginBottom: 2 }}>{+k.slice(8)}</div>
-                    {ss.slice(0, 3).map((s, i) => <div key={i} style={{ background: WCOL[s.who], color: "#fff", fontSize: 9, borderRadius: 3, padding: "1px 3px", marginBottom: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{hm2(s.startMs)}–{hm2(s.endMs)}</div>)}
-                    {ss.length > 3 && <div style={{ fontSize: 9, color: "#8899bb" }}>+{ss.length - 3} more</div>}
+                  <div key={di} onClick={() => onDay(k)} style={{ minHeight: cellH, background: on ? "#347ebf33" : "#0d0c22", border: k === sel ? "1px solid #fff" : on ? "1px solid #347ebf" : k === todayKey ? "1px solid #f59e0b88" : "1px solid #ffffff10", borderRadius: 8, padding: 3, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: narrow ? "center" : "stretch", justifyContent: narrow ? "center" : "flex-start", gap: 3, boxSizing: "border-box" }}>
+                    <div style={{ fontSize: narrow ? 14 : 11, color: k === todayKey ? "#f59e0b" : narrow ? "#dde6f5" : "#8899bb", fontWeight: 700 }}>{+k.slice(8)}</div>
+                    {narrow ? <div style={{ display: "flex", gap: 3, height: 6 }}>{whos.map((x) => <span key={x} style={{ width: 6, height: 6, borderRadius: 3, background: WCOL[x], display: "block" }} />)}</div> : <>
+                      {ss.slice(0, 3).map((x, i) => <div key={i} style={{ background: WCOL[x.who], color: "#fff", fontSize: 9, borderRadius: 3, padding: "1px 3px", marginBottom: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{hm2(x.startMs)}–{hm2(x.endMs)}</div>)}
+                      {ss.length > 3 && <div style={{ fontSize: 9, color: "#8899bb" }}>+{ss.length - 3} more</div>}
+                    </>}
                   </div>
                 );
               })}
             </div>
           ))}
         </div>
-        {c === "p2" && fx.length > 0 && <div style={{ ...C.muted, marginTop: 8 }}>Home fixtures are added to Pitch Two automatically as Hemsworth sessions (kick-off minus 1 hour to plus 2 hours). Edit them in the Fixtures list.</div>}
+        <div style={{ display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap", marginTop: 12, fontSize: 12, color: "#aabbcc" }}>
+          {Object.entries(WHO).map(([k, v]) => <span key={k}><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 5, background: WCOL[k], marginRight: 5 }} />{v}</span>)}
+          <button style={{ ...ghost, padding: "2px 10px", fontSize: 12 }} onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSel(todayKey); }}>Today</button>
+        </div>
+        {c === "p2" && fx.length > 0 && <div style={{ ...C.muted, marginTop: 8 }}>Home fixtures are added to Pitch Two automatically as Hemsworth sessions (kick-off minus 1 hour to plus 2 hours).</div>}
       </div>
 
-      {canEdit && (
+      {canEdit && !adding && <button style={{ ...big, marginBottom: 16 }} onClick={startAdd}>+ Add booking</button>}
+
+      {canEdit && adding && (
         <div style={C.card}>
-          <h3 style={C.h}>Book on {CALS.find((x) => x[0] === c)[1]}</h3>
-          <div style={C.muted}>1. Pick who. 2. Click a start date, then an end date (click one day twice for a single day, or use WK for a whole week, or the month button). With only a start date picked you can tick "repeat weekly". 3. Set the times and days. 4. Book.</div>
-          <div style={{ display: "flex", gap: 8, margin: "12px 0", flexWrap: "wrap" }}>
-            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => setWho(k)} style={{ ...chip(who === k, WCOL[k]), border: `2px solid ${WCOL[k]}` }}>{v}</button>)}
-            <button style={ghost} onClick={pickMonth}>Select whole month</button>
+          <h3 style={C.h}>New booking · {calName}</h3>
+          <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => setWho(k)} style={{ ...chip(who === k, WCOL[k]), flex: 1, minHeight: 46, border: `2px solid ${WCOL[k]}` }}>{k === "jf" ? "Just Football" : k === "hmw" ? "Hemsworth" : "CIC"}</button>)}
           </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-            <Field label="From time"><input type="time" style={C.input} value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-            <Field label="To time"><input type="time" style={C.input} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
-            <Field label="Note" w={2}><input style={C.input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <Field label="From date"><input type="date" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={r1 || ""} onChange={(e) => setR1(e.target.value || null)} /></Field>
+            {!repeat && <Field label="To date"><input type="date" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={r2 || ""} onChange={(e) => setR2(e.target.value || null)} /></Field>}
           </div>
-          <div style={{ display: "flex", gap: 6, margin: "10px 0", flexWrap: "wrap", alignItems: "center" }}>
-            <span style={{ ...C.label, margin: "0 6px 0 0" }}>Days</span>
-            {[1, 2, 3, 4, 5, 6, 0].map((i) => { const on = days.includes(i); return <button key={i} onClick={() => { setDays(on ? days.filter((x) => x !== i) : [...days, i]); if (r1 && r1 === to) setRepeat(true); }} style={chip(on)}>{DAYS[i]}</button>; })}
-            <button style={ghost} onClick={() => { setDays([1, 2, 3, 4, 5]); if (r1 && r1 === to) setRepeat(true); }}>Mon–Fri</button>
-            <button style={ghost} onClick={() => { setDays([0, 1, 2, 3, 4, 5, 6]); if (r1 && r1 === to) setRepeat(true); }}>Every day</button>
+          <div style={{ ...C.muted, margin: "6px 0 0" }}>Or tap days on the calendar. Leave "To date" empty for a single day.</div>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
+            <Field label="Start time"><input type="time" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+            <Field label="End time"><input type="time" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
           </div>
-          {r1 && r1 === to && <label style={{ ...C.muted, display: "block", marginBottom: 8, cursor: "pointer" }}><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> Repeat on the days above every week from {r1}, with no end date (untick for just this one day)</label>}
-          <div style={{ ...C.muted, marginBottom: 10 }}>{r1 ? `${r1}${open ? " onwards" : to !== r1 ? " to " + to : ""} · ${WHO[who]} · ${start}–${end}${r1 !== to || repeat ? " · " + days.map((d) => DAYS[d]).join(" ") : ""} → ${open ? "repeats weekly" : preview.length + " session" + (preview.length === 1 ? "" : "s")}` : "No dates picked yet."}</div>
-          <button style={primary} onClick={book}>+ Book</button>
-          {r1 && <button style={{ ...ghost, marginLeft: 8 }} onClick={() => { setR1(null); setR2(null); }}>Clear dates</button>}
+          {(r1 !== to || repeat) && (
+            <div style={{ display: "flex", gap: 6, margin: "12px 0 4px", flexWrap: "wrap" }}>
+              {[1, 2, 3, 4, 5, 6, 0].map((i) => { const on = days.includes(i); return <button key={i} onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i])} style={{ ...chip(on), flex: "1 0 40px", padding: "6px 0" }}>{DAYS[i][0]}{DAYS[i][1]}</button>; })}
+            </div>
+          )}
+          {(r1 !== to || repeat) && <div style={{ display: "flex", gap: 8 }}><button style={{ ...ghost, flex: 1 }} onClick={() => setDays([1, 2, 3, 4, 5])}>Mon to Fri</button><button style={{ ...ghost, flex: 1 }} onClick={() => setDays([0, 1, 2, 3, 4, 5, 6])}>Every day</button></div>}
+          <label style={{ ...C.muted, display: "flex", alignItems: "center", gap: 8, margin: "12px 0", cursor: "pointer", minHeight: 36 }}><input type="checkbox" checked={repeat} onChange={(e) => { setRepeat(e.target.checked); if (e.target.checked) setR2(null); }} /> No end date: repeat every week</label>
+          <Field label="Note (optional)"><input style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          <div style={{ ...C.muted, margin: "10px 0" }}>{r1 ? `${shortDay(r1)}${open ? " onwards" : to !== r1 ? " to " + shortDay(to) : ""} · ${WHO[who]} · ${start}–${end}${r1 !== to || repeat ? " · " + days.map((d) => DAYS[d]).join(" ") : ""} → ${open ? "repeats weekly" : preview.length + " session" + (preview.length === 1 ? "" : "s")}` : "Pick a start date."}</div>
+          <button style={big} onClick={book}>Save booking</button>
+          <button style={{ ...bigGhost, marginTop: 8 }} onClick={cancelAdd}>Cancel</button>
         </div>
       )}
 
-      {sel && (
+      {sel && !adding && (
         <div style={C.card}>
-          <h3 style={C.h}>{sel}</h3>
+          <h3 style={C.h}>{E.dayLabel(sel)}</h3>
           {selSessions.length === 0 && <div style={C.muted}>Nothing booked on this day.</div>}
-          {selSessions.map((s, i) => {
-            const isFx = String(s.id).startsWith("fx");
-            const src = toArr(cal[c]).find((x) => x.id === s.id);
+          {selSessions.map((x, i) => {
+            const isFx = String(x.id).startsWith("fx");
+            const src = toArr(cal[c]).find((y2) => y2.id === x.id);
             return (
-              <div key={i} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderBottom: "1px solid #ffffff0f", flexWrap: "wrap" }}>
-                <span style={{ width: 10, height: 10, borderRadius: 2, background: WCOL[s.who] }} />
-                <span style={{ color: "#fff", fontSize: 13 }}>{WHO[s.who]} · {hm2(s.startMs)}–{hm2(s.endMs)}</span>
-                <span style={{ ...C.muted, flex: 1 }}>{s.note}{src && !src.date ? " (part of a recurring booking)" : ""}{isFx ? " (home fixture)" : ""}</span>
-                {canEdit && !isFx && src && (src.date ? <button style={danger} onClick={() => removeEntry(s.id)}>Delete</button> : <>
-                  <button style={ghost} onClick={() => cancelDay(s)}>Cancel this day only</button>
-                  <button style={danger} onClick={() => removeEntry(s.id)}>Delete whole booking</button>
+              <div key={i} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid #ffffff0f", flexWrap: "wrap" }}>
+                <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: WCOL[x.who] }} />
+                <div style={{ flex: 1, minWidth: 140 }}>
+                  <div style={{ color: "#fff", fontSize: 14 }}>{WHO[x.who]} · {hm2(x.startMs)} to {hm2(x.endMs)}</div>
+                  <div style={C.muted}>{x.note}{src && !src.date ? " Part of a weekly booking" : ""}{isFx ? "Home fixture" : ""}</div>
+                </div>
+                {canEdit && !isFx && src && (src.date ? <button style={danger} onClick={() => removeEntry(x.id)}>Delete</button> : <>
+                  <button style={ghost} onClick={() => cancelDay(x)}>Cancel this day</button>
+                  <button style={danger} onClick={() => removeEntry(x.id)}>Delete all</button>
                 </>)}
               </div>
             );
           })}
-          {selCancels.map((x) => <div key={x.id} style={{ ...C.muted, padding: "6px 0" }}>❌ Cancelled {x.start}–{x.end} {canEdit && <button style={{ ...ghost, marginLeft: 8 }} onClick={() => removeEntry(x.id)}>Restore</button>}</div>)}
+          {selCancels.map((x) => <div key={x.id} style={{ ...C.muted, padding: "6px 0" }}>Cancelled {x.start} to {x.end} {canEdit && <button style={{ ...ghost, marginLeft: 8 }} onClick={() => removeEntry(x.id)}>Restore</button>}</div>)}
         </div>
       )}
     </div>
@@ -256,27 +285,29 @@ function MeterImport({ db, meterDays, canEdit, user }) {
 
   return (
     <div style={C.card}>
-      <h3 style={C.h}>1 · Half-hourly meter data</h3>
-      <div style={C.muted}>{meterDays.length ? `${meterDays.length} days stored (${meterDays[0]} to ${meterDays[meterDays.length - 1]}).` : "No meter data yet."} Importing again overwrites the same half hours, so overlapping files are safe.</div>
-      {canEdit && <div style={{ marginTop: 10 }}><input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files[0])} style={{ color: "#aabbcc", fontSize: 13 }} /></div>}
+      <h3 style={C.h}>Meter data</h3>
+      <div style={C.muted}>{meterDays.length ? `${meterDays.length} days stored (${shortDay(meterDays[0])} to ${shortDay(meterDays[meterDays.length - 1])} ${meterDays[meterDays.length - 1].slice(0, 4)}).` : "No meter data yet."} Adding a file again is safe: overlapping half hours are overwritten.</div>
+      {canEdit && <label style={{ ...bigGhost, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", marginTop: 10, boxSizing: "border-box" }}>Add usage CSV<input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files[0])} style={{ display: "none" }} /></label>}
       {rows && map && (
         <div style={{ marginTop: 12 }}>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <Field label="Layout"><select style={C.input} value={map.mode} onChange={(e) => sel("mode", e.target.value)}><option value="long">One reading per row</option><option value="wide">One day per row (48 columns)</option></select></Field>
-            <Field label="First row is a header"><select style={C.input} value={map.header ? "1" : "0"} onChange={(e) => sel("header", e.target.value === "1")}><option value="1">Yes</option><option value="0">No</option></select></Field>
-            {map.mode === "long" ? (<>
-              <Field label="Start time column"><select style={C.input} value={map.tsCol} onChange={(e) => sel("tsCol", +e.target.value)}>{cols}</select></Field>
-              <Field label="kWh column"><select style={C.input} value={map.kwhCol} onChange={(e) => sel("kwhCol", +e.target.value)}>{cols}</select></Field>
-            </>) : (<>
-              <Field label="Date column"><select style={C.input} value={map.dateCol} onChange={(e) => sel("dateCol", +e.target.value)}>{cols}</select></Field>
-              <Field label="First half-hour column"><select style={C.input} value={map.firstSlotCol} onChange={(e) => sel("firstSlotCol", +e.target.value)}>{cols}</select></Field>
-            </>)}
-            <Field label="Units"><select style={C.input} value={map.unit} onChange={(e) => sel("unit", e.target.value)}><option value="kwh">kWh</option><option value="wh">Wh</option></select></Field>
-          </div>
-          <div style={{ ...C.muted, margin: "10px 0" }}>Preview of the first rows: {preview && preview.days.length ? `${preview.count} readings read, ${preview.bad} skipped, first day ${preview.days[0]}.` : "nothing readable with these settings."}</div>
-          <div style={{ overflowX: "auto", marginBottom: 10 }}><table style={{ borderCollapse: "collapse" }}><tbody>{rows.slice(0, 4).map((r, i) => <tr key={i}>{r.slice(0, 6).map((c, j) => <td key={j} style={{ ...C.td, whiteSpace: "nowrap" }}>{c}</td>)}</tr>)}</tbody></table></div>
-          <button style={primary} disabled={busy} onClick={doImport}>{busy ? "Importing…" : "Import to CIC"}</button>
-          <button style={{ ...ghost, marginLeft: 8 }} onClick={() => { setRows(null); setMap(null); }}>Cancel</button>
+          <div style={{ ...C.muted, color: preview && preview.days.length ? "#10b981" : "#f59e0b" }}>{preview && preview.days.length ? `Found readings starting ${shortDay(preview.days[0])} ${preview.days[0].slice(0, 4)}. ` : "Nothing readable with these settings. "}{preview && preview.bad ? `${preview.bad} rows skipped in the preview.` : ""}</div>
+          <details style={{ margin: "10px 0" }}>
+            <summary style={{ ...C.muted, cursor: "pointer" }}>Columns look wrong?</summary>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8 }}>
+              <Field label="Layout"><select style={C.input} value={map.mode} onChange={(e) => sel("mode", e.target.value)}><option value="long">One reading per row</option><option value="wide">One day per row (48 columns)</option></select></Field>
+              <Field label="First row is a header"><select style={C.input} value={map.header ? "1" : "0"} onChange={(e) => sel("header", e.target.value === "1")}><option value="1">Yes</option><option value="0">No</option></select></Field>
+              {map.mode === "long" ? (<>
+                <Field label="Start time column"><select style={C.input} value={map.tsCol} onChange={(e) => sel("tsCol", +e.target.value)}>{cols}</select></Field>
+                <Field label="kWh column"><select style={C.input} value={map.kwhCol} onChange={(e) => sel("kwhCol", +e.target.value)}>{cols}</select></Field>
+              </>) : (<>
+                <Field label="Date column"><select style={C.input} value={map.dateCol} onChange={(e) => sel("dateCol", +e.target.value)}>{cols}</select></Field>
+                <Field label="First half-hour column"><select style={C.input} value={map.firstSlotCol} onChange={(e) => sel("firstSlotCol", +e.target.value)}>{cols}</select></Field>
+              </>)}
+              <Field label="Units"><select style={C.input} value={map.unit} onChange={(e) => sel("unit", e.target.value)}><option value="kwh">kWh</option><option value="wh">Wh</option></select></Field>
+            </div>
+          </details>
+          <button style={big} disabled={busy} onClick={doImport}>{busy ? "Importing…" : "Import"}</button>
+          <button style={{ ...bigGhost, marginTop: 8 }} onClick={() => { setRows(null); setMap(null); }}>Cancel</button>
         </div>
       )}
       {msg && <div style={{ ...C.muted, color: "#10b981", marginTop: 10 }}>{msg}</div>}
@@ -482,10 +513,10 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   const [to, setTo] = useState(cycleFor(11).to);
   const [stChanges, setStChanges] = useState([]);
   const [prefilled, setPrefilled] = useState(false);
-  const [rates, setRates] = useState([{ start: "00:00", end: "24:00", pence: "" }]);
-  const [standing, setStanding] = useState("");
-  const [vat, setVat] = useState("20");
-  const [levy, setLevy] = useState("");
+  const [rates, setRates] = useState(DEFAULTS.rates.map((r) => ({ ...r, pence: String(r.pence) })));
+  const [standing, setStanding] = useState(String(DEFAULTS.standing));
+  const [vat, setVat] = useState(String(DEFAULTS.vat));
+  const [levy, setLevy] = useState(String(DEFAULTS.levy));
   const [grace, setGrace] = useState("15");
   const [loadOv, setLoadOv] = useState({ p1: "", p2: "" });
   const [baseOv, setBaseOv] = useState("");
@@ -494,7 +525,11 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   const [notes, setNotes] = useState({}); // what was happening, per review item (shown on the invoice line)
   const [res, setRes] = useState(null);
   const [openId, setOpenId] = useState(null);
-  const [supplierBill, setSupplierBill] = useState("");
+  const [supplierBill] = useState("");
+  const [showSettings, setShowSettings] = useState(false);
+  const [showOther, setShowOther] = useState(false);
+  const [ri, setRi] = useState(0);
+  const [skipRest, setSkipRest] = useState(false);
 
   // Prefill from the saved defaults (once)
   useEffect(() => {
@@ -505,12 +540,12 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     if (settings.vat != null) setVat(String(settings.vat));
     if (settings.levy != null) setLevy(String(settings.levy));
     if (settings.grace != null) setGrace(String(settings.grace));
-    if (settings.rates && settings.rates.length) setRates(toArr(settings.rates).map((r) => ({ start: r.start, end: r.end, pence: String(r.pence) })));
+    if (settings.rates && settings.rates.length) setRates(toArr(settings.rates).map((r) => (r.start === "00:30" && r.end === "07:30" ? { start: "00:00", end: "07:00", pence: String(r.pence) } : r.start === "07:30" && r.end === "24:00" ? { start: "07:00", end: "24:00", pence: String(r.pence) } : { start: r.start, end: r.end, pence: String(r.pence) }))); // supplier night hours are 00:00 to 07:00
     if (settings.standingChanges) setStChanges(toArr(settings.standingChanges).map((c) => ({ from: c.from, pence: String(c.pence) })));
   }, [settings, prefilled]);
   const saveDefaults = async () => {
     await set(ref(db, "cic/settings/energy"), { cycleDay: +cycleDay || 11, standing: +standing || 0, vat: +vat || 0, levy: +levy || 0, grace: +grace || 0, rates: rates.map((r) => ({ start: r.start, end: r.end, pence: +r.pence || 0 })), standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), savedBy: user.email, savedAt: Date.now() });
-    alert("Saved. These will be filled in for you next time.");
+    alert("Settings saved.");
   };
 
   const meterDays = useMemo(() => Object.keys(meter).sort(), [meter]);
@@ -572,32 +607,41 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
 
   const needsReason = loadOv.p1 !== "" || loadOv.p2 !== "" || baseOv !== "";
   const reviewList = res ? [...res.r.flags].sort((a, b) => a.startMs - b.startMs) : [];
-  const unassigned = reviewList.filter((f) => !f.assigned).length;
-  const assign = (f, who) => setAssignments((a) => { const n = { ...a }; if (n[f.key] === who) delete n[f.key]; else n[f.key] = who; return n; });
-  const assignAll = (type, who) => setAssignments((a) => { const n = { ...a }; for (const f of reviewList) if (f.type === type) n[f.key] = who; return n; });
   const monthList = toArr(bills).sort((a, b) => (b.period?.from || "").localeCompare(a.period?.from || ""));
   const frozen = (b) => b.status === "approved" || b.status === "issued";
 
-  return (
-    <div>
-      <MeterImport db={db} meterDays={meterDays} canEdit={canEdit} user={user} />
+  const periodDays = E.listDays(from, to);
+  const haveDays = periodDays.filter((k) => meter[k]).length;
+  const cycleOpts = [0, 1, 2, 3, 4, 5].map((bk) => cycleFor(cycleDay, bk));
+  const optVal = cycleOpts.some((c) => c.from === from && c.to === to) ? `${from}|${to}` : "custom";
+  const cur = reviewList[ri];
+  const onPick = (f, who, note) => {
+    setNotes((n) => ({ ...n, [f.key]: note }));
+    setAssignments((a) => ({ ...a, [f.key]: who }));
+    setRi((i) => i + 1);
+  };
+  const onSkip = (f, note) => { setNotes((n) => ({ ...n, [f.key]: note })); setRi((i) => i + 1); };
+  const startCalc = () => { setAssignments({}); setNotes({}); setOpenId(null); setRi(0); setSkipRest(false); setTimeout(calc, 0); };
+  const reviewing = res && !res.noPrice && ri < reviewList.length && !skipRest;
+  const inv = res && res.inv;
 
-      {canEdit && (
+  return (
+    <div style={wrap}>
+      <div style={{ display: "flex", alignItems: "center", marginBottom: 12 }}>
+        <h2 style={{ ...C.h, fontSize: 24, margin: 0, flex: 1 }}>Energy</h2>
+        {canEdit && <button aria-label="Settings" onClick={() => setShowSettings((v) => !v)} style={{ ...ghost, minHeight: 44, minWidth: 44, fontSize: 18, borderRadius: 12 }}>⚙</button>}
+      </div>
+
+      {showSettings && canEdit && (
         <div style={C.card}>
-          <h3 style={C.h}>2 · Bill period and supplier rates</h3>
-          <div style={C.muted}>Take the rates from the CIC's supplier bill. They are saved with the invoice, so later rate changes never alter an old invoice. Gas and water are not calculated yet: record them as manual bills in the ledger when that tab arrives.</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
-            <Field label="Supplier cycle starts on day"><input style={{ ...C.input, width: 70 }} inputMode="numeric" value={cycleDay} onChange={(e) => setCycleDay(e.target.value)} /></Field>
-            {[0, 1, 2, 3].map((b) => { const c = cycleFor(cycleDay, b); return <button key={b} style={{ ...ghost, background: from === c.from && to === c.to ? "#347ebf" : "#ffffff11", color: from === c.from && to === c.to ? "#fff" : "#aabbcc" }} onClick={() => { setFrom(c.from); setTo(c.to); }}>{c.from} to {c.to}</button>; })}
-          </div>
+          <h3 style={C.h}>Supplier settings</h3>
+          <div style={C.muted}>Set once from the Valda contract and saved. You only need to change these if the supplier or tariff changes. Old invoices keep the rates they were made with.</div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
-            <Field label="Period from"><input type="date" style={C.input} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-            <Field label="Period to"><input type="date" style={C.input} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-            <Field label="Standing charge (p/day)"><input style={C.input} inputMode="decimal" value={standing} onChange={(e) => setStanding(e.target.value)} placeholder="e.g. 60.5" /></Field>
-            <Field label="Climate Change Levy (p/kWh)"><input style={C.input} inputMode="decimal" value={levy} onChange={(e) => setLevy(e.target.value)} placeholder="e.g. 0.801 (0 if none)" /></Field>
+            <Field label="Cycle starts on day"><input style={C.input} inputMode="numeric" value={cycleDay} onChange={(e) => setCycleDay(e.target.value)} /></Field>
+            <Field label="Standing charge (p/day)"><input style={C.input} inputMode="decimal" value={standing} onChange={(e) => setStanding(e.target.value)} /></Field>
+            <Field label="Levy (p/kWh)"><input style={C.input} inputMode="decimal" value={levy} onChange={(e) => setLevy(e.target.value)} /></Field>
             <Field label="VAT %"><input style={C.input} inputMode="decimal" value={vat} onChange={(e) => setVat(e.target.value)} /></Field>
             <Field label="Grace (minutes)"><input style={C.input} inputMode="numeric" value={grace} onChange={(e) => setGrace(e.target.value)} /></Field>
-            <Field label="Supplier bill total (£, for checking)"><input style={C.input} inputMode="decimal" value={supplierBill} onChange={(e) => setSupplierBill(e.target.value)} /></Field>
           </div>
           <label style={{ ...C.label, marginTop: 12 }}>Unit rate bands (pence per kWh)</label>
           {rates.map((r, i) => (
@@ -631,65 +675,75 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
             </tbody>
           </table>
           {needsReason && <Field label="Reason for manual override (recorded with the bill)"><input style={C.input} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
-          <button style={{ ...primary, marginTop: 12 }} onClick={() => { setAssignments({}); setNotes({}); setOpenId(null); setTimeout(calc, 0); }}>Calculate</button>
+          
+          <button style={{ ...bigGhost, marginTop: 14 }} onClick={() => setShowSettings(false)}>Close settings</button>
         </div>
       )}
 
-      {res && (
+      {!res && (
         <>
           <div style={C.card}>
-            <h3 style={C.h}>3 · Review list ({unassigned} to decide{reviewList.length - unassigned ? `, ${reviewList.length - unassigned} assigned` : ""})</h3>
-            <div style={C.muted}>Check these before the totals below. For each one, choose who pays for the extra usage. Click again to undo. Anything left alone follows the default shown.</div>
-            {reviewList.length === 0 && <div style={{ ...C.muted, marginTop: 8 }}>Nothing to review. Every meter rise matches a booking.</div>}
-            {canEdit && ["unbooked", "overlap", "nomatch"].filter((t) => reviewList.some((f) => f.type === t)).map((t) => (
-              <div key={t} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "10px 0 0" }}>
-                <span style={{ ...C.muted, minWidth: 170 }}>All {t === "unbooked" ? "rises with no booking" : t === "overlap" ? "overlapping bookings" : "booked sessions with no rise"} →</span>
-                {Object.entries(WHO).map(([k, v]) => <button key={k} style={{ ...ghost, padding: "5px 10px", border: `1px solid ${WCOL[k]}` }} onClick={() => assignAll(t, k)}>{v}</button>)}
+            <h3 style={C.h}>Billing period</h3>
+            <select style={{ ...C.input, minHeight: 48, fontSize: 16 }} value={optVal} onChange={(e) => { if (e.target.value === "custom") { setShowOther(true); return; } const [f2, t2] = e.target.value.split("|"); setFrom(f2); setTo(t2); }}>
+              {cycleOpts.map((c) => <option key={c.from} value={`${c.from}|${c.to}`}>{shortRange(c.from, c.to)}{c === cycleOpts[0] ? " (latest)" : ""}</option>)}
+              <option value="custom">Other dates…</option>
+            </select>
+            {(showOther || optVal === "custom") && (
+              <div style={{ display: "flex", gap: 10, marginTop: 10 }}>
+                <Field label="From"><input type="date" style={{ ...C.input, minHeight: 44 }} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+                <Field label="To"><input type="date" style={{ ...C.input, minHeight: 44 }} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
               </div>
-            ))}
-            {reviewList.slice(0, 100).map((f, i) => (
-              <div key={f.key + i} style={{ borderBottom: "1px solid #ffffff0f", padding: "10px 0", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <div style={{ flex: 1, minWidth: 220 }}>
-                  <div style={{ fontSize: 13, color: "#fff", fontWeight: 700 }}>{f.type === "unbooked" ? "Rise with no booking" : f.type === "nomatch" ? "Booked, no rise on the meter" : "Overlapping bookings"} · {E.dayLabel(f.day)} {hhmm(f.startMs)}–{hhmm(f.endMs)}{f.pitch ? ` · ${f.pitch === "p1" ? "Pitch One" : "Pitch Two"}` : ""}</div>
-                  <div style={C.muted}>{f.note}{f.kwh ? ` (${f.kwh.toFixed(1)} kWh above always-on)` : ""}</div>
-                  <div style={{ ...C.muted, color: f.assigned ? WCOL[f.assigned] : "#f59e0b" }}>{f.assigned ? `Assigned to ${WHO[f.assigned]}` : f.type === "unbooked" ? "Default: charged to the CIC" : f.type === "nomatch" ? "Default: held, not charged" : "Default: split equally"}</div>
-                </div>
-                {canEdit && <div style={{ width: "100%" }}><input style={C.input} placeholder="What was happening? (shown on the invoice line, e.g. coach using changing rooms, seen on CCTV)" defaultValue={notes[f.key] || ""} key={f.key + (notes[f.key] || "")} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (notes[f.key] || "")) setNotes((n) => ({ ...n, [f.key]: v })); }} /></div>}
-                {canEdit && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => assign(f, k)} style={{ ...ghost, padding: "6px 10px", background: f.assigned === k ? WCOL[k] : "#ffffff11", color: f.assigned === k ? "#fff" : "#aabbcc", border: `1px solid ${WCOL[k]}` }}>{v}</button>)}
-                </div>}
-              </div>
-            ))}
-            {reviewList.length > 100 && <div style={C.muted}>…and {reviewList.length - 100} more. Use the "All…" buttons above for the rest.</div>}
+            )}
+            <div style={{ ...C.muted, marginTop: 10, color: haveDays === periodDays.length && haveDays > 0 ? "#10b981" : "#f59e0b" }}>
+              {haveDays === periodDays.length && haveDays > 0 ? `✓ Meter data covers all ${haveDays} days.` : `Meter data covers ${haveDays} of ${periodDays.length} days. Add a usage CSV below.`}
+            </div>
           </div>
-
-          <div style={C.card}>
-            <h3 style={C.h}>4 · Who used what ({res.r.params.from} to {res.r.params.to})</h3>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead><tr><th style={C.th}>WHO</th><th style={{ ...C.th, textAlign: "right" }}>kWh</th><th style={{ ...C.th, textAlign: "right" }}>SHARE</th><th style={{ ...C.th, textAlign: "right" }}>USAGE £</th><th style={{ ...C.th, textAlign: "right" }}>STANDING £</th><th style={{ ...C.th, textAlign: "right" }}>TOTAL £</th><th style={C.th}>TREATMENT</th></tr></thead>
-              <tbody>
-                {[["jf", "Invoiced"], ["hmw", "Tracked, covered by CIC"], ["cic", "CIC (always-on and own use)"]].map(([w, t]) => (
-                  <tr key={w}><td style={C.td}>{WHO[w]}</td><td style={{ ...C.td, textAlign: "right" }}>{kwhf(res.r.kwh[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{res.r.kwh.total ? ((res.r.kwh[w] / res.r.kwh.total) * 100).toFixed(1) : "0.0"}%</td><td style={{ ...C.td, textAlign: "right" }}>{res.noPrice ? "–" : gbp(res.r.cost[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(res.r.standing[w])}</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(res.r.cost[w] + res.r.standing[w])}</td><td style={C.td}>{t}</td></tr>
-                ))}
-                <tr><td style={{ ...C.td, fontWeight: 700 }}>Total</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{kwhf(res.r.kwh.total)}</td><td style={C.td} /><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.cost.total)}</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.standing.total)}</td><td style={{ ...C.td, textAlign: "right", fontWeight: 700 }}>{gbp(res.r.cost.total + res.r.standing.total)}</td><td style={C.td} /></tr>
-              </tbody>
-            </table>
-            {res.r.missing > 0 && <div style={{ ...C.muted, color: "#f59e0b", marginTop: 8 }}>⚠ {res.r.missing} half hours in this period have no meter reading and are not included.</div>}
-            {supplierBill !== "" && <div style={{ ...C.muted, marginTop: 8 }}>Supplier bill £{(+supplierBill).toFixed(2)} vs calculated total {gbp(res.r.cost.total + res.r.standing.total)} (difference {gbp(+supplierBill - (res.r.cost.total + res.r.standing.total))}, usually VAT, rounding or missing readings).</div>}
-            <div style={{ ...C.muted, marginTop: 8 }}>Hemsworth's share is not invoiced. It is shown so the CIC can record the support it gives the club, which must be disclosed in the CIC34 report and agreed by the board.</div>
-          </div>
-
-          <div style={C.card}>
-            <h3 style={C.h}>5 · Invoice to Just Football (draft)</h3>
-            {res.noPrice ? <div style={{ ...C.muted, color: "#f59e0b" }}>No unit rate entered yet, so there is no invoice. Just Football used {kwhf(res.r.kwh.jf)} kWh ({res.r.kwh.total ? ((res.r.kwh.jf / res.r.kwh.total) * 100).toFixed(1) : 0}% of the total). Enter the rates above and press Calculate to produce the invoice.</div> : <InvoiceView inv={res.inv} onDetail={() => openDetailPdf(res.inv, res.work, { status: "draft" })} onHalf={() => download(`JF-half-hourly-${from}-to-${to}.csv`, E.halfHourCsv(res.work))} onPdf={() => openInvoicePdf(res.inv, { status: "draft", id: openId })} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(res.inv))} />}
-            {canEdit && !res.noPrice && <div style={{ marginTop: 12 }}><button style={primary} onClick={saveDraft}>💾 Save as draft</button>{openId && <span style={{ ...C.muted, marginLeft: 10 }}>Saved. Approve it below.</span>}</div>}
-          </div>
+          <MeterImport db={db} meterDays={meterDays} canEdit={canEdit} user={user} />
+          {canEdit && <button style={big} onClick={startCalc}>Calculate</button>}
         </>
       )}
 
-      <div style={C.card}>
-        <h3 style={C.h}>Saved invoices</h3>
-        {monthList.length === 0 && <div style={C.muted}>None yet.</div>}
+      {reviewing && cur && (
+        <ReviewCard key={cur.key} f={cur} i={ri} n={reviewList.length} note0={notes[cur.key]} assigned={assignments[cur.key]} canEdit={canEdit}
+          onPick={(w, note) => onPick(cur, w, note)} onSkip={(note) => onSkip(cur, note)} onBack={() => setRi((i) => Math.max(0, i - 1))} onSkipAll={() => setSkipRest(true)} />
+      )}
+
+      {res && !reviewing && (
+        <div style={C.card}>
+          <button style={{ ...ghost, marginBottom: 12 }} onClick={() => { setRes(null); setOpenId(null); }}>◀ Change period</button>
+          {res.noPrice ? <div style={{ ...C.muted, color: "#f59e0b" }}>No unit rate is set, so there is no invoice. Open the gear and enter the rates.</div> : (
+            <>
+              <div style={C.muted}>Just Football · {shortRange(res.r.params.from, res.r.params.to)}</div>
+              <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 44, fontWeight: 900, color: "#fff", lineHeight: 1.1, margin: "4px 0" }}>{gbp(inv.gross)}</div>
+              <div style={C.muted}>including VAT · {kwhf(res.r.kwh.jf)} kWh of {kwhf(res.r.kwh.total)} kWh on site</div>
+              <table style={{ width: "100%", borderCollapse: "collapse", margin: "12px 0" }}>
+                <tbody>
+                  <tr><td style={C.td}>Electricity used</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(inv.usageNet)}</td></tr>
+                  <tr><td style={C.td}>Standing charge share ({(inv.standing.pct * 100).toFixed(1)}%)</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(inv.standing.net)}</td></tr>
+                  <tr><td style={C.td}>VAT {inv.vatPct}%</td><td style={{ ...C.td, textAlign: "right" }}>{gbp(inv.vat)}</td></tr>
+                </tbody>
+              </table>
+              {res.r.missing > 0 && <div style={{ ...C.muted, color: "#f59e0b", marginBottom: 10 }}>⚠ {res.r.missing} half hours have no meter reading and are not included.</div>}
+              {canEdit && <button style={big} onClick={saveDraft}>{openId ? "✓ Saved. Save again" : "Save draft"}</button>}
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <button style={{ ...bigGhost, fontSize: 14 }} onClick={() => openInvoicePdf(inv, { status: "draft", id: openId })}>Invoice PDF</button>
+                <button style={{ ...bigGhost, fontSize: 14 }} onClick={() => openDetailPdf(inv, res.work, { status: "draft" })}>Detail PDF</button>
+              </div>
+              <button style={{ ...bigGhost, marginTop: 8, fontSize: 14 }} onClick={() => download(`JF-half-hourly-${from}-to-${to}.csv`, E.halfHourCsv(res.work))}>Half-hourly CSV</button>
+              {reviewList.length > 0 && <button style={{ ...ghost, marginTop: 10 }} onClick={() => { setRi(0); setSkipRest(false); }}>Review the {reviewList.length} flagged items again</button>}
+              <details style={{ marginTop: 12 }}>
+                <summary style={{ ...C.muted, cursor: "pointer" }}>See every invoice line</summary>
+                <InvoiceView inv={inv} onPdf={null} onCsv={() => download(`JF-electricity-${from}-to-${to}.csv`, E.invoiceCsv(inv))} />
+              </details>
+            </>
+          )}
+        </div>
+      )}
+
+      <details style={{ ...C.card, marginTop: 4 }}>
+        <summary style={{ ...C.h, cursor: "pointer", margin: 0 }}>Saved invoices ({monthList.length})</summary>
+        <div style={{ marginTop: 10 }}>
+{monthList.length === 0 && <div style={C.muted}>None yet.</div>}
         {monthList.map((b) => (
           <details key={b.id} style={{ borderBottom: "1px solid #ffffff0f", padding: "8px 0" }}>
             <summary style={{ cursor: "pointer", color: "#fff", fontSize: 14 }}>
@@ -710,7 +764,39 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
             </div>
           </details>
         ))}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function ReviewCard({ f, i, n, note0, assigned, canEdit, onPick, onSkip, onBack, onSkipAll }) {
+  const [note, setNote] = useState(note0 || "");
+  const title = f.type === "unbooked" ? "Meter rise, no booking" : f.type === "nomatch" ? "Booked, no rise on the meter" : "Overlapping bookings";
+  const dflt = assigned ? `Assigned to ${WHO[assigned]}` : f.type === "unbooked" ? "If skipped: charged to the CIC" : f.type === "nomatch" ? "If skipped: held, not charged" : "If skipped: split equally";
+  return (
+    <div style={C.card}>
+      <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
+        <h3 style={{ ...C.h, margin: 0, flex: 1 }}>Review</h3>
+        <span style={{ ...C.muted, background: "#ffffff11", borderRadius: 99, padding: "3px 10px" }}>{i + 1} of {n}</span>
       </div>
+      <div style={{ border: "1px solid #ffffff14", borderRadius: 12, padding: 14 }}>
+        <div style={{ color: "#fff", fontWeight: 700, fontSize: 16 }}>{title}</div>
+        <div style={C.muted}>{E.dayLabel(f.day)} · {hhmm(f.startMs)} to {hhmm(f.endMs)}{f.pitch ? ` · ${f.pitch === "p1" ? "Pitch One" : "Pitch Two"}` : ""}{f.kwh ? ` · ${f.kwh.toFixed(1)} kWh above always-on` : ""}</div>
+        {f.note && <div style={{ ...C.muted, marginTop: 4 }}>{f.note}</div>}
+        <div style={{ ...C.muted, color: assigned ? WCOL[assigned] : "#f59e0b", marginTop: 6 }}>{dflt}</div>
+        <input style={{ ...C.input, minHeight: 46, fontSize: 16, marginTop: 12 }} placeholder="What was happening? (e.g. seen on CCTV)" value={note} onChange={(e) => setNote(e.target.value)} />
+        {canEdit && (
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => onPick(k, note.trim())} style={{ ...ghost, flex: 1, minHeight: 52, fontSize: 14, borderRadius: 12, background: assigned === k ? WCOL[k] : "#ffffff11", color: assigned === k ? "#fff" : "#dde6f5", border: `2px solid ${WCOL[k]}` }}>{k === "jf" ? "Just Football" : k === "hmw" ? "Hemsworth" : "CIC"}</button>)}
+          </div>
+        )}
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        <button style={{ ...bigGhost, fontSize: 14 }} onClick={onBack} aria-label="Previous item">◀ Back</button>
+        <button style={{ ...bigGhost, fontSize: 14 }} onClick={() => onSkip(note.trim())}>Skip</button>
+      </div>
+      <button style={{ ...ghost, marginTop: 10 }} onClick={onSkipAll}>Skip the rest and see the invoice</button>
     </div>
   );
 }
@@ -759,6 +845,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
   const [access, setAccess] = useState({});
   const [settings, setSettings] = useState(null);
   const canData = role === "admin" || role === "finance";
+  const narrow = useNarrow();
 
   useEffect(() => {
     if (!canData) return;
@@ -774,17 +861,17 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "#060514", zIndex: 100, display: "flex", flexDirection: "column" }}>
-      <div style={{ background: "#191740", borderBottom: "2px solid #347ebf44", padding: "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
+      <div style={{ background: "#191740", borderBottom: "2px solid #347ebf44", padding: narrow ? "12px 14px" : "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
         <div>
           <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 18, fontWeight: 900, color: "#347ebf" }}>HMWFC CIC</div>
           <div style={{ fontSize: 11, color: "#8899bb", letterSpacing: 1 }}>{role.toUpperCase()} · {user.email}</div>
         </div>
         <button style={{ ...danger, marginLeft: "auto" }} onClick={onClose}>✕ Close</button>
       </div>
-      <div style={{ background: "#191740", borderBottom: "1px solid #ffffff0f", padding: "0 24px", display: "flex", gap: 4, overflowX: "auto", flexShrink: 0 }}>
+      <div style={{ background: "#191740", borderBottom: "1px solid #ffffff0f", padding: narrow ? "0 6px" : "0 24px", display: "flex", gap: 4, overflowX: "auto", flexShrink: 0 }}>
         {tabs.map((s) => <button key={s} onClick={() => setTab(s)} style={{ ...C.btn, borderRadius: 0, borderBottom: tab === s ? "2px solid #347ebf" : "2px solid transparent", color: tab === s ? "#347ebf" : "#8899bb", background: "none", padding: "12px 16px" }}>{s}</button>)}
       </div>
-      <div style={{ flex: 1, overflowY: "auto", padding: 24, paddingBottom: 80 }}>
+      <div style={{ flex: 1, overflowY: "auto", padding: narrow ? 12 : 24, paddingBottom: 80 }}>
         {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} settings={settings} />}
         {tab === "Calendars" && <Calendars db={db} cal={cal} canEdit={role === "admin"} fixtures={fixtures} user={user} />}
         {tab === "Access" && role === "admin" && <Access db={db} access={access} user={user} />}
