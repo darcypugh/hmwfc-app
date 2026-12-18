@@ -860,6 +860,151 @@ function ReviewCard({ f, i, n, note0, assigned, canEdit, onPick, onSkip, onBack,
   );
 }
 
+// ── Compliance checks ────────────────────────────────────────────────────────
+// Suggested starting list. Remove anything the building does not have, and confirm intervals with your fire risk assessor.
+const FREQ = { weekly: { label: "Weekly", days: 7, soon: 2 }, monthly: { label: "Monthly", months: 1, soon: 7 }, annual: { label: "Yearly", months: 12, soon: 30 }, biennial: { label: "Every 2 years", months: 24, soon: 45 }, fiveyear: { label: "Every 5 years", months: 60, soon: 90 } };
+const FREQ_ORDER = ["weekly", "monthly", "annual", "biennial", "fiveyear"];
+const CHECK_SEED = [
+  ["Fire", "weekly", "Fire alarm test", "Test one call point (a different one each week). Check the panel shows no faults."],
+  ["Fire", "weekly", "Fire exits, doors and extinguishers walk-round", "Exits clear and unlocked, fire doors close fully, exit signs lit, extinguishers in place."],
+  ["Water", "weekly", "Legionella: run little-used taps and showers", "Run each for a couple of minutes and record it."],
+  ["Fire", "monthly", "Emergency lighting test", "Short flash test. Note any light that fails."],
+  ["Fire", "monthly", "Extinguisher visual check", "Pins and seals intact, gauges in the green, service tags in date."],
+  ["Bar and licensing", "monthly", "Cellar gas (CO2) check", "CO2 detector working, bottles secured, no leaks on pipework."],
+  ["Building and insurance", "monthly", "First aid kits and accident book", "Kits stocked and in date. Accident book accessible."],
+  ["Fire", "annual", "Fire alarm service (competent person)", "Engineer service visit and certificate."],
+  ["Fire", "annual", "Emergency lighting full service", "Full-duration test by a competent person, with certificate."],
+  ["Fire", "annual", "Fire extinguisher service", "Annual contractor service and tags."],
+  ["Fire", "annual", "Fire risk assessment review", "Review after any change to the building or how it is used."],
+  ["Fire", "annual", "Fire drill", "Practise an evacuation and record how long it took."],
+  ["Electrical and gas", "annual", "Gas safety certificate (kitchen and boiler)", "Gas Safe engineer certificate for every gas appliance."],
+  ["Electrical and gas", "annual", "PAT testing of portable appliances", "Suggested yearly. The risk assessment can set a different interval."],
+  ["Bar and licensing", "annual", "Premises licence and DPS check", "Summary displayed, full licence on site, DPS details correct, Challenge 25 notices up, refusals and incident books in use."],
+  ["Building and insurance", "annual", "Insurance renewal (public and employers' liability)", "Certificate displayed if you have employees."],
+  ["Building and insurance", "annual", "Asbestos register check", "Check known materials have not deteriorated."],
+  ["CIC admin", "annual", "CIC34 report and accounts to Companies House", "Filed together each financial year."],
+  ["CIC admin", "annual", "Confirmation statement (Companies House)", "Check the company details are still right."],
+  ["Water", "biennial", "Legionella risk assessment review", "The law sets no interval. Review it when anything changes."],
+  ["Electrical and gas", "fiveyear", "Electrical installation report (EICR)", "Fixed wiring inspection. Your electrician may set a shorter interval."],
+];
+const addFreqDate = (k, freq) => {
+  const f = FREQ[freq] || FREQ.annual; const d = E.parseDay(k);
+  return f.days ? E.dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + f.days)) : E.dayKey(new Date(d.getFullYear(), d.getMonth() + f.months, d.getDate()));
+};
+function checkStatus(c, todayK) {
+  if (!c.lastDone) return { state: "none", due: null };
+  const due = addFreqDate(c.lastDone, c.freq); const f = FREQ[c.freq] || FREQ.annual;
+  if (due < todayK) return { state: "overdue", due };
+  const soonK = E.dayKey(new Date(E.parseDay(todayK).getTime() + f.soon * 86400000));
+  return { state: due <= soonK ? "soon" : "ok", due };
+}
+const CHK_COL = { overdue: "#ef4444", soon: "#f59e0b", ok: "#10b981", none: "#8899bb" };
+const CHK_TXT = { overdue: "Overdue", soon: "Due soon", ok: "In date", none: "No date yet" };
+
+function Checks({ db, user, role, checks }) {
+  const canEdit = role === "admin" || role === "checks";
+  const [openId, setOpenId] = useState(null);
+  const [doneDate, setDoneDate] = useState(E.dayKey(new Date()));
+  const [note, setNote] = useState("");
+  const [nName, setNName] = useState("");
+  const [nFreq, setNFreq] = useState("monthly");
+  const todayK = E.dayKey(new Date());
+  const list = useMemo(() => Object.entries(checks || {}).map(([id, c]) => ({ ...c, id, st: checkStatus(c, todayK) })), [checks, todayK]);
+  const count = (st) => list.filter((c) => c.st.state === st).length;
+  const rank = { overdue: 0, soon: 1, none: 2, ok: 3 };
+
+  const seed = async () => {
+    const patch = {};
+    CHECK_SEED.forEach(([group, freq, name, how]) => { const id = uid(); patch[`cic/checks/${id}`] = { group, freq, name, how, lastDone: null, createdAt: Date.now() }; });
+    await update(ref(db), patch);
+  };
+  const open = (c) => { setOpenId(openId === c.id ? null : c.id); setDoneDate(todayK); setNote(""); };
+  const markDone = async (c) => {
+    if (!doneDate) return alert("Pick the date it was done.");
+    if (doneDate > todayK) return alert("That date is in the future.");
+    await update(ref(db, `cic/checks/${c.id}`), { lastDone: doneDate, lastBy: user.email, lastNote: note.trim() || null });
+    await push(ref(db, `cic/checks/${c.id}/log`), { date: doneDate, by: user.email, note: note.trim() || null, at: Date.now() });
+    setOpenId(null);
+  };
+  const setFreq = (c, f) => update(ref(db, `cic/checks/${c.id}`), { freq: f });
+  const remove = async (c) => { if (window.confirm(`Remove "${c.name}"?`)) { await set(ref(db, `cic/checks/${c.id}`), null); setOpenId(null); } };
+  const addCheck = async () => {
+    if (!nName.trim()) return alert("Give the check a name.");
+    await set(ref(db, `cic/checks/${uid()}`), { group: "Other", freq: nFreq, name: nName.trim(), how: "", lastDone: null, createdAt: Date.now() });
+    setNName("");
+  };
+  const fmt = (k) => `${shortDay(k)} ${k.slice(0, 4)}`;
+
+  return (
+    <div style={wrap}>
+      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Compliance checks</h2>
+      {list.length === 0 ? (
+        <div style={C.card}>
+          <div style={C.muted}>No checks set up yet. Load the suggested list for a licensed clubhouse and ground, then remove anything you do not have. Every check starts with no date, so nothing shows as overdue until you enter when it was last done.</div>
+          {canEdit && <button style={{ ...big, marginTop: 12 }} onClick={seed}>Load suggested checks</button>}
+        </div>
+      ) : (
+        <>
+          <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+            {["overdue", "soon", "none"].map((st) => <div key={st} style={{ flex: 1, background: "#191740", border: `1px solid ${CHK_COL[st]}55`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
+              <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 28, fontWeight: 900, color: CHK_COL[st] }}>{count(st)}</div>
+              <div style={{ fontSize: 11, color: "#8899bb" }}>{CHK_TXT[st]}</div>
+            </div>)}
+          </div>
+          {FREQ_ORDER.map((f) => {
+            const rows = list.filter((c) => c.freq === f).sort((a, b) => rank[a.st.state] - rank[b.st.state] || (a.name || "").localeCompare(b.name || ""));
+            if (!rows.length) return null;
+            return (
+              <div key={f} style={C.card}>
+                <h3 style={C.h}>{FREQ[f].label}</h3>
+                {rows.map((c) => (
+                  <div key={c.id} style={{ borderTop: "1px solid #ffffff0f" }}>
+                    <div onClick={() => open(c)} style={{ display: "flex", gap: 10, alignItems: "center", padding: "12px 0", cursor: "pointer", minHeight: 48 }}>
+                      <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: CHK_COL[c.st.state] }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ color: "#fff", fontSize: 14 }}>{c.name}</div>
+                        <div style={C.muted}>{c.group}{c.lastDone ? ` · last done ${fmt(c.lastDone)}` : " · date to be added"}{c.st.due ? ` · due ${fmt(c.st.due)}` : ""}</div>
+                      </div>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: CHK_COL[c.st.state], whiteSpace: "nowrap" }}>{CHK_TXT[c.st.state]}</span>
+                    </div>
+                    {openId === c.id && (
+                      <div style={{ padding: "0 0 14px" }}>
+                        {c.how && <div style={{ ...C.muted, marginBottom: 10 }}>{c.how}</div>}
+                        {c.lastBy && <div style={{ ...C.muted, marginBottom: 10 }}>Last signed off by {c.lastBy}{c.lastNote ? `: ${c.lastNote}` : ""}</div>}
+                        {canEdit && (<>
+                          <label style={C.label}>Date done</label>
+                          <input type="date" style={{ ...C.input, minHeight: 48, fontSize: 16, minWidth: 0, WebkitAppearance: "none" }} value={doneDate} onChange={(e) => setDoneDate(e.target.value)} />
+                          <label style={{ ...C.label, marginTop: 10 }}>Note (optional)</label>
+                          <input style={{ ...C.input, minHeight: 46, fontSize: 16 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. all passed, light 3 replaced" />
+                          <button style={{ ...big, marginTop: 12 }} onClick={() => markDone(c)}>Mark as done</button>
+                          {role === "admin" && <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                            <select style={{ ...C.input, flex: 1, minHeight: 44 }} value={c.freq} onChange={(e) => setFreq(c, e.target.value)}>{FREQ_ORDER.map((k) => <option key={k} value={k}>{FREQ[k].label}</option>)}</select>
+                            <button style={danger} onClick={() => remove(c)}>Remove</button>
+                          </div>}
+                        </>)}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+          {canEdit && (
+            <div style={C.card}>
+              <h3 style={C.h}>Add a check</h3>
+              <input style={{ ...C.input, minHeight: 46, fontSize: 16 }} placeholder="e.g. Defibrillator check" value={nName} onChange={(e) => setNName(e.target.value)} />
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <select style={{ ...C.input, flex: 1, minHeight: 46 }} value={nFreq} onChange={(e) => setNFreq(e.target.value)}>{FREQ_ORDER.map((k) => <option key={k} value={k}>{FREQ[k].label}</option>)}</select>
+                <button style={{ ...primary, minHeight: 46 }} onClick={addCheck}>Add</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── Access (admin only) ─────────────────────────────────────────────────────
 function Access({ db, access, user }) {
   const [email, setEmail] = useState("");
@@ -896,15 +1041,19 @@ function Access({ db, access, user }) {
 
 // ── Shell ────────────────────────────────────────────────────────────────────
 export default function CicSection({ db, user, role, fixtures, onClose }) {
-  const tabs = role === "checks" ? ["Checks"] : role === "finance" ? ["Energy", "Calendars"] : ["Energy", "Calendars", "Access"];
+  const tabs = role === "checks" ? ["Checks"] : role === "finance" ? ["Energy", "Calendars", "Checks"] : ["Energy", "Calendars", "Checks", "Access"];
   const [tab, setTab] = useState(tabs[0]);
   const [meter, setMeter] = useState({});
   const [cal, setCal] = useState({});
   const [bills, setBills] = useState({});
   const [access, setAccess] = useState({});
   const [settings, setSettings] = useState(null);
+  const [checks, setChecks] = useState({});
   const canData = role === "admin" || role === "finance";
   const narrow = useNarrow();
+
+  useEffect(() => sub(db, "cic/checks", (v) => setChecks(v || {})), [db]);
+  const alertN = useMemo(() => { const k = E.dayKey(new Date()); return Object.values(checks).filter((c) => { const st = checkStatus(c, k).state; return st === "overdue" || st === "soon"; }).length; }, [checks]);
 
   useEffect(() => {
     if (!canData) return;
@@ -928,13 +1077,13 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
         <button style={{ ...danger, marginLeft: "auto" }} onClick={onClose}>✕ Close</button>
       </div>
       <div style={{ background: "#191740", borderBottom: "1px solid #ffffff0f", padding: narrow ? "0 6px" : "0 24px", display: "flex", gap: 4, overflowX: "auto", flexShrink: 0 }}>
-        {tabs.map((s) => <button key={s} onClick={() => setTab(s)} style={{ ...C.btn, borderRadius: 0, borderBottom: tab === s ? "2px solid #347ebf" : "2px solid transparent", color: tab === s ? "#347ebf" : "#8899bb", background: "none", padding: "12px 16px" }}>{s}</button>)}
+        {tabs.map((s) => <button key={s} onClick={() => setTab(s)} style={{ ...C.btn, borderRadius: 0, borderBottom: tab === s ? "2px solid #347ebf" : "2px solid transparent", color: tab === s ? "#347ebf" : "#8899bb", background: "none", padding: "12px 16px" }}>{s}{s === "Checks" && alertN > 0 ? ` (${alertN})` : ""}</button>)}
       </div>
       <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: narrow ? 12 : 24, paddingBottom: 80 }}>
         {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} settings={settings} />}
         {tab === "Calendars" && <Calendars db={db} cal={cal} canEdit={role === "admin"} fixtures={fixtures} user={user} />}
         {tab === "Access" && role === "admin" && <Access db={db} access={access} user={user} />}
-        {tab === "Checks" && <div style={C.card}><h3 style={C.h}>Compliance checks</h3><div style={C.muted}>Coming next: due dates, alerts and sign-off for weekly, monthly and yearly checks.</div></div>}
+        {tab === "Checks" && <Checks db={db} user={user} role={role} checks={checks} />}
       </div>
     </div>
   );
