@@ -75,6 +75,8 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const [sel, setSel] = useState(null);
   const [repeat, setRepeat] = useState(false); // no end date: repeat weekly
   const [adding, setAdding] = useState(false);
+  const [step, setStep] = useState(1); // booking wizard: 1 date, 2 time, 3 who, 4 repeat, 5 review
+  const [mode, setMode] = useState("once"); // once | until | open
   const narrow = useNarrow();
   const fx = useMemo(() => fixtureEntries(fixtures), [fixtures]);
   const entries = useMemo(() => [...toArr(cal[c]), ...(c === "p2" ? fx : [])], [cal, c, fx]);
@@ -98,9 +100,8 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const onDay = (k) => {
     setSel(k);
     if (!canEdit || !adding) return;
-    if (!r1 || r2) { setR1(k); setR2(null); }
-    else if (k < r1) { setR2(r1); setR1(k); }
-    else setR2(k);
+    if (step === 1) { setR1(k); setR2(null); }
+    else if (step === 4 && mode === "until" && r1 && k >= r1) setR2(k);
   };
   const pickWeek = (w) => { const ks = w.filter(Boolean); setR1(ks[0]); setR2(ks[ks.length - 1]); setSel(ks[0]); };
   const shift = (n) => { setMonth(new Date(y, m + n, 1)); };
@@ -129,7 +130,7 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
     if (!window.confirm(msg)) return;
     await set(ref(db, `cic/calendars/${c}/${e.id}`), e);
     audit(`calendar ${c} add`, e);
-    setR1(null); setR2(null); setNote(""); setRepeat(false); setAdding(false);
+    setR1(null); setR2(null); setNote(""); setRepeat(false); setAdding(false); setStep(1); setMode("once");
   };
   const removeEntry = async (id) => {
     const e = toArr(cal[c]).find((x) => x.id === id);
@@ -147,8 +148,20 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const chip = (on, col) => ({ ...ghost, padding: "6px 12px", minHeight: 40, background: on ? col || "#347ebf" : "#ffffff11", color: on ? "#fff" : "#aabbcc" });
   const calName = CALS.find((x) => x[0] === c)[1];
   const cellH = narrow ? 46 : 64;
-  const startAdd = () => { setAdding(true); if (!r1) { setR1(sel || todayKey); setR2(null); } };
-  const cancelAdd = () => { setAdding(false); setR1(null); setR2(null); setRepeat(false); };
+  const startAdd = () => { setAdding(true); setStep(1); setMode("once"); setRepeat(false); setR2(null); setR1(sel || todayKey); };
+  const cancelAdd = () => { setAdding(false); setR1(null); setR2(null); setRepeat(false); setStep(1); setMode("once"); };
+  const pickMode = (mo) => { setMode(mo); setRepeat(mo === "open"); if (mo !== "until") setR2(null); };
+  const next = () => {
+    if (step === 1) { if (!r1) return alert("Pick a date first."); setDays([E.parseDay(r1).getDay()]); setStep(2); }
+    else if (step === 2) { if (start >= end) return alert("The end time must be after the start time."); setStep(3); }
+    else if (step === 4) {
+      if (mode === "until" && (!r2 || r2 <= r1)) return alert("Pick an end date after the start date.");
+      if (mode !== "once" && !days.length) return alert("Pick at least one weekday.");
+      setStep(5);
+    } else setStep(step + 1);
+  };
+  const big2 = { ...bigGhost, textAlign: "left", padding: "12px 14px", minHeight: 56, lineHeight: 1.3 };
+  const opt = (on) => ({ ...big2, background: on ? "#347ebf33" : "#ffffff11", border: on ? "2px solid #347ebf" : "1px solid #ffffff15", color: on ? "#fff" : "#dde6f5", marginBottom: 8, display: "block" });
 
   return (
     <div style={wrap}>
@@ -196,30 +209,73 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
 
       {canEdit && adding && (
         <div style={C.card}>
-          <h3 style={C.h}>New booking · {calName}</h3>
-          <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => setWho(k)} style={{ ...chip(who === k, WCOL[k]), flex: 1, minHeight: 46, border: `2px solid ${WCOL[k]}` }}>{k === "jf" ? "Just Football" : k === "hmw" ? "Hemsworth" : "CIC"}</button>)}
+          <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
+            <h3 style={{ ...C.h, margin: 0, flex: 1 }}>New booking</h3>
+            <span style={C.muted}>Step {step} of 5</span>
           </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <Field label="From date"><input type="date" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={r1 || ""} onChange={(e) => setR1(e.target.value || null)} /></Field>
-            {!repeat && <Field label="To date"><input type="date" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={r2 || ""} onChange={(e) => setR2(e.target.value || null)} /></Field>}
-          </div>
-          <div style={{ ...C.muted, margin: "6px 0 0" }}>Or tap days on the calendar. Leave "To date" empty for a single day.</div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
-            <Field label="Start time"><input type="time" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-            <Field label="End time"><input type="time" style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
-          </div>
-          {(r1 !== to || repeat) && (
-            <div style={{ display: "flex", gap: 6, margin: "12px 0 4px", flexWrap: "wrap" }}>
-              {[1, 2, 3, 4, 5, 6, 0].map((i) => { const on = days.includes(i); return <button key={i} onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i])} style={{ ...chip(on), flex: "1 0 40px", padding: "6px 0" }}>{DAYS[i][0]}{DAYS[i][1]}</button>; })}
+          <div style={{ display: "flex", gap: 4, marginBottom: 14 }}>{[1, 2, 3, 4, 5].map((n) => <span key={n} style={{ flex: 1, height: 4, borderRadius: 2, background: n <= step ? "#347ebf" : "#ffffff1a" }} />)}</div>
+          <div style={{ ...C.muted, marginBottom: 12 }}>{calName}</div>
+
+          {step === 1 && (<>
+            <div style={{ color: "#fff", fontSize: 18, fontWeight: 700, marginBottom: 10 }}>What date does it start?</div>
+            <input type="date" style={{ ...C.input, minHeight: 52, fontSize: 18, width: "100%", minWidth: 0, boxSizing: "border-box", WebkitAppearance: "none", textAlign: "left" }} value={r1 || ""} onChange={(e) => { setR1(e.target.value || null); setR2(null); }} />
+            <div style={{ ...C.muted, marginTop: 8 }}>You can also tap a day on the calendar above.</div>
+          </>)}
+
+          {step === 2 && (<>
+            <div style={{ color: "#fff", fontSize: 18, fontWeight: 700, marginBottom: 10 }}>What time?</div>
+            <div style={{ display: "flex", gap: 10 }}>
+              <div style={{ flex: 1, minWidth: 0 }}><label style={C.label}>Start</label><input type="time" style={{ ...C.input, minHeight: 52, fontSize: 18, minWidth: 0, WebkitAppearance: "none" }} value={start} onChange={(e) => setStart(e.target.value)} /></div>
+              <div style={{ flex: 1, minWidth: 0 }}><label style={C.label}>End</label><input type="time" style={{ ...C.input, minHeight: 52, fontSize: 18, minWidth: 0, WebkitAppearance: "none" }} value={end} onChange={(e) => setEnd(e.target.value)} /></div>
             </div>
-          )}
-          {(r1 !== to || repeat) && <div style={{ display: "flex", gap: 8 }}><button style={{ ...ghost, flex: 1 }} onClick={() => setDays([1, 2, 3, 4, 5])}>Mon to Fri</button><button style={{ ...ghost, flex: 1 }} onClick={() => setDays([0, 1, 2, 3, 4, 5, 6])}>Every day</button></div>}
-          <label style={{ ...C.muted, display: "flex", alignItems: "center", gap: 8, margin: "12px 0", cursor: "pointer", minHeight: 36 }}><input type="checkbox" checked={repeat} onChange={(e) => { setRepeat(e.target.checked); if (e.target.checked) setR2(null); }} /> No end date: repeat every week</label>
-          <Field label="Note (optional)"><input style={{ ...C.input, minHeight: 44, fontSize: 16 }} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-          <div style={{ ...C.muted, margin: "10px 0" }}>{r1 ? `${shortDay(r1)}${open ? " onwards" : to !== r1 ? " to " + shortDay(to) : ""} · ${WHO[who]} · ${start}–${end}${r1 !== to || repeat ? " · " + days.map((d) => DAYS[d]).join(" ") : ""} → ${open ? "repeats weekly" : preview.length + " session" + (preview.length === 1 ? "" : "s")}` : "Pick a start date."}</div>
-          <button style={big} onClick={book}>Save booking</button>
-          <button style={{ ...bigGhost, marginTop: 8 }} onClick={cancelAdd}>Cancel</button>
+          </>)}
+
+          {step === 3 && (<>
+            <div style={{ color: "#fff", fontSize: 18, fontWeight: 700, marginBottom: 10 }}>Who is it for?</div>
+            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => setWho(k)} style={{ ...opt(who === k), border: `2px solid ${WCOL[k]}`, background: who === k ? WCOL[k] : "#ffffff11", color: "#fff" }}>{v}</button>)}
+          </>)}
+
+          {step === 4 && (<>
+            <div style={{ color: "#fff", fontSize: 18, fontWeight: 700, marginBottom: 10 }}>Does it repeat?</div>
+            <button style={opt(mode === "once")} onClick={() => pickMode("once")}>Just this one day<div style={C.muted}>{r1 ? E.dayLabel(r1) : ""}</div></button>
+            <button style={opt(mode === "until")} onClick={() => pickMode("until")}>Every week until a date<div style={C.muted}>For a season or a block of weeks</div></button>
+            <button style={opt(mode === "open")} onClick={() => pickMode("open")}>Every week, no end date<div style={C.muted}>Ongoing until you change it</div></button>
+            {mode === "until" && (
+              <div style={{ margin: "4px 0 10px" }}>
+                <label style={C.label}>Last date</label>
+                <input type="date" style={{ ...C.input, minHeight: 52, fontSize: 18, width: "100%", minWidth: 0, boxSizing: "border-box", WebkitAppearance: "none", textAlign: "left" }} value={r2 || ""} onChange={(e) => setR2(e.target.value || null)} />
+              </div>
+            )}
+            {mode !== "once" && (
+              <>
+                <label style={C.label}>On which days?</label>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+                  {[1, 2, 3, 4, 5, 6, 0].map((i) => { const on = days.includes(i); return <button key={i} onClick={() => setDays(on ? days.filter((x) => x !== i) : [...days, i])} style={{ ...chip(on), flex: "1 0 40px", minHeight: 46, padding: "6px 0" }}>{DAYS[i]}</button>; })}
+                </div>
+                <div style={{ display: "flex", gap: 8 }}><button style={{ ...ghost, flex: 1 }} onClick={() => setDays([1, 2, 3, 4, 5])}>Mon to Fri</button><button style={{ ...ghost, flex: 1 }} onClick={() => setDays([0, 1, 2, 3, 4, 5, 6])}>Every day</button></div>
+              </>
+            )}
+          </>)}
+
+          {step === 5 && (<>
+            <div style={{ color: "#fff", fontSize: 18, fontWeight: 700, marginBottom: 10 }}>Check and save</div>
+            <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 12 }}>
+              <tbody>
+                <tr><td style={C.td}>{calName}</td><td style={{ ...C.td, textAlign: "right", color: WCOL[who], fontWeight: 700 }}>{WHO[who]}</td></tr>
+                <tr><td style={C.td}>Starts</td><td style={{ ...C.td, textAlign: "right" }}>{r1 ? E.dayLabel(r1) : ""}</td></tr>
+                <tr><td style={C.td}>Time</td><td style={{ ...C.td, textAlign: "right" }}>{start} to {end}</td></tr>
+                <tr><td style={C.td}>Repeats</td><td style={{ ...C.td, textAlign: "right" }}>{mode === "once" ? "No" : `${days.map((d) => DAYS[d]).join(", ")}${mode === "open" ? ", no end date" : ` until ${r2 ? shortDay(r2) : ""}`}`}</td></tr>
+                <tr><td style={C.td}>Sessions</td><td style={{ ...C.td, textAlign: "right" }}>{open ? "Weekly, no end" : preview.length}</td></tr>
+              </tbody>
+            </table>
+            <label style={C.label}>Note (optional)</label>
+            <input style={{ ...C.input, minHeight: 48, fontSize: 16 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. BTEC, season block" />
+          </>)}
+
+          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <button style={{ ...bigGhost, flex: 1 }} onClick={() => (step === 1 ? cancelAdd() : setStep(step - 1))}>{step === 1 ? "Cancel" : "◀ Back"}</button>
+            {step < 5 ? <button style={{ ...big, flex: 2 }} onClick={next}>Next</button> : <button style={{ ...big, flex: 2 }} onClick={book}>Save booking</button>}
+          </div>
         </div>
       )}
 
