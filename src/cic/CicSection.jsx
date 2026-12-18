@@ -895,7 +895,7 @@ const CHECK_SEED = [
   ["Fire", "annual", "Fire drill", "self", "Required by the Fire Safety Order 2005. People must know what to do in a fire, so practise the evacuation at least once a year.",
     ["Everyone reached the assembly point", "A roll call or headcount was done", "The time taken to clear the building is written in the notes", "Any problems have been noted for the fire risk assessment"],
     ["Agree a time, and choose someone to time the drill and someone to take the roll call.", "Sound the alarm.", "Everyone leaves by the nearest safe exit and goes to the assembly point.", "Check the building is empty, including the toilets, kitchen and cellar.", "Do a headcount or roll call at the assembly point.", "Note how long it took, and anything that went wrong. Then reset the alarm panel."]],
-  ["Electrical and gas", "annual", "Gas safety certificate", "pro", "Required by the Gas Safety (Installation and Use) Regulations 1998. Commercial gas appliances must be checked every year by a Gas Safe registered engineer.", [], null],
+  ["Electrical and gas", "annual", "Gas safety certificate", "pro", "Required by the Gas Safety (Installation and Use) Regulations 1998, which say gas appliances must be kept in a safe condition and only worked on by a Gas Safe registered engineer. A yearly check is the normal way to show this, and insurers usually expect it.", [], null],
   ["Electrical and gas", "annual", "PAT testing of portable appliances", "pro", "Required by the Electricity at Work Regulations 1989, which say portable equipment must be kept safe. There is no fixed interval, so yearly is suggested.", [], null],
   ["Bar and licensing", "annual", "Premises licence and DPS check", "self", "Required by the Licensing Act 2003. The licence summary must be displayed, the full licence kept on site, and the DPS details must be correct.",
     ["The premises licence summary is displayed", "The full licence is kept on the premises", "The Designated Premises Supervisor (DPS) details are correct", "Challenge 25 notices are displayed", "The refusals book and incident book are in use and up to date"], null],
@@ -911,7 +911,18 @@ const CHECK_SEED = [
 ];
 const SEED_INFO = {}; CHECK_SEED.forEach(([group, freq, name, mode, law, req, howto]) => { SEED_INFO[name] = { mode, law, req, howto: howto || [] }; });
 // Suggested checks always use the latest wording. Custom checks keep what was saved on them.
-const infoOf = (c) => { const i = SEED_INFO[c.name]; return i ? { ...i } : { mode: c.mode || "self", law: c.law || "", req: c.req || [], howto: [] }; };
+const SCOPE = {
+  "Fire alarm service": "Service, inspect and test the fire alarm system to BS 5839-1. The contractor should test every device over the year (a proportion at each visit), check the control panel, batteries and fault records, and update the alarm log book. They should be a competent, third-party certified fire alarm company. Visits are usually every 6 or 12 months, as set by your fire risk assessment. You need a certificate of servicing that lists any faults or recommended work.",
+  "Emergency lighting full service": "Inspect and test the emergency lighting to BS 5266-1, including a full-duration battery test (normally 3 hours). Every light and exit sign must be checked and any failed lamp or battery repaired or replaced. You need a certificate of testing that lists every unit and any defects.",
+  "Fire extinguisher service": "Service every extinguisher to BS 5306-3 by a competent, third-party certified engineer. Each one gets a new service tag, and any that fail are repaired or replaced. Water, foam and powder extinguishers need an extended service every 5 years, and CO2 every 10 years. You need a report listing every extinguisher, its location and the result.",
+  "Fire risk assessment review": "A competent fire risk assessor reviews the full fire risk assessment of the whole premises, including the alarm, lighting, escape routes, signs, staff and event use. The assessor should hold recognised fire risk assessment accreditation and work to PAS 79. You need a written report with a clear action plan, ranked by priority.",
+  "Gas safety certificate": "A Gas Safe registered engineer checks every gas appliance in the building, including the kitchen cooking equipment and the boiler. The checks cover safe operation, flues, ventilation, gas tightness and (for catering) the extraction interlock to the commercial catering standard (CP42). The boiler is serviced to the manufacturer's instructions. The engineer must be qualified for commercial catering gas work. You need a certificate listing each appliance, the result, any defects, and the engineer's Gas Safe number.",
+  "PAT testing of portable appliances": "A competent person inspects and tests portable electrical appliances to the IET Code of Practice for In-Service Inspection and Testing of Electrical Equipment. Every item is visually checked and tested where needed, labelled with its result, and anything unsafe is removed from use. You need an equipment register showing each item, its result and the next test date.",
+  "Insurance renewal (public and employers' liability)": "Your insurer or broker renews the cover. Employers' liability must be at least £5 million if you have any employees, from an authorised insurer. Public liability should match what the club does, including the bar, events and the pitches. You need the current certificate to display, and the policy schedule.",
+  "Legionella risk assessment review": "A competent person reviews the written Legionella risk assessment for all water systems, including hot and cold supplies, showers, tanks and any little-used outlets. They work to HSE ACoP L8 and HSG274. You need a written report with a scheme of control, a system diagram, and a clear action plan for monitoring and temperature checks.",
+  "Electrical installation report (EICR)": "A qualified, registered electrician inspects and tests the fixed wiring to BS 7671 and issues an Electrical Installation Condition Report. It must list any faults with the standard codes (C1, C2, C3 or FI) and a clear overall result of satisfactory or unsatisfactory. Any C1, C2 or FI items need to be fixed urgently. You need the full report with the schedule of inspections and test results.",
+};
+const infoOf = (c) => { const i = SEED_INFO[c.name]; return i ? { ...i, scope: SCOPE[c.name] || "" } : { mode: c.mode || "self", law: c.law || "", req: c.req || [], howto: [], scope: "" }; };
 const groupOf = (c) => (c.group === "CIC admin" ? "Companies House" : c.group);
 
 const prettyName = (email) => !email ? "" : email.split("@")[0].split(/[._-]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
@@ -1027,6 +1038,13 @@ function Checks({ db, user, role, checks }) {
         </ol>}
       </div>
     );
+    const Scope = () => !info.scope ? null : (
+      <div style={{ background: "#347ebf18", border: "1px solid #347ebf55", borderRadius: 10, padding: 12, marginBottom: 12 }}>
+        <div style={{ ...C.label, color: "#6aa8ff" }}>What the contractor needs to do</div>
+        <div style={{ color: "#dde6f5", fontSize: 13, lineHeight: 1.55 }}>{info.scope}</div>
+        <button style={{ ...ghost, marginTop: 10, minHeight: 40 }} onClick={() => { const txt = `${c.name}\n\n${info.scope}`; if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => alert("Copied. You can paste it into an email or message to the contractor."), () => alert(txt)); else alert(txt); }}>Copy for the contractor</button>
+      </div>
+    );
     const history = Object.values(c.log || {}).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 6);
     return (
       <div style={{ padding: "0 0 14px" }}>
@@ -1044,6 +1062,7 @@ function Checks({ db, user, role, checks }) {
         </div>
 
         {!form && <>
+          {Scope()}
           {HowTo()}
           {canEdit && <button style={big} onClick={() => { setForm(true); setF(blank); }}>{pro ? "Log contractor visit" : "Complete check"}</button>}
           {history.length > 0 && <details style={{ marginTop: 12 }}>
@@ -1090,6 +1109,7 @@ function Checks({ db, user, role, checks }) {
             This must be done by a qualified or competent person, not a volunteer. Enter who did the work and attach their completed certificate or report.
           </div>
           {info.law && <div style={{ ...C.muted, marginBottom: 12 }}><b style={{ color: "#aabbcc" }}>Why it is required:</b> {info.law}</div>}
+          {Scope()}
           <label style={C.label}>Contractor or company *</label>
           <input style={inp} value={f.company} onChange={(e) => set1({ company: e.target.value })} placeholder="e.g. Yorkshire Fire Protection Ltd" />
           <label style={{ ...C.label, marginTop: 12 }}>Engineer name</label>
