@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ref, onValue, update, push, set, runTransaction } from "firebase/database";
 import * as E from "./energyEngine";
 
@@ -78,6 +78,8 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
   const [step, setStep] = useState(1); // booking wizard: 1 date, 2 time, 3 who, 4 repeat, 5 review
   const [mode, setMode] = useState("once"); // once | until | open
   const narrow = useNarrow();
+  const addRef = useRef(null);
+  useEffect(() => { if (adding && addRef.current) setTimeout(() => addRef.current && addRef.current.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }, [adding, step]);
   const fx = useMemo(() => fixtureEntries(fixtures), [fixtures]);
   const entries = useMemo(() => [...toArr(cal[c]), ...(c === "p2" ? fx : [])], [cal, c, fx]);
   const y = month.getFullYear(), m = month.getMonth();
@@ -208,7 +210,7 @@ function Calendars({ db, cal, canEdit, fixtures, user }) {
       {canEdit && !adding && <button style={{ ...big, marginBottom: 16 }} onClick={startAdd}>+ Add booking</button>}
 
       {canEdit && adding && (
-        <div style={C.card}>
+        <div style={C.card} ref={addRef}>
           <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
             <h3 style={{ ...C.h, margin: 0, flex: 1 }}>New booking</h3>
             <span style={C.muted}>Step {step} of 5</span>
@@ -828,8 +830,9 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
 
 function ReviewCard({ f, i, n, note0, assigned, canEdit, onPick, onSkip, onBack, onSkipAll }) {
   const [note, setNote] = useState(note0 || "");
+  const [pick, setPick] = useState(assigned || null);
   const title = f.type === "unbooked" ? "Meter rise, no booking" : f.type === "nomatch" ? "Booked, no rise on the meter" : "Overlapping bookings";
-  const dflt = assigned ? `Assigned to ${WHO[assigned]}` : f.type === "unbooked" ? "If skipped: charged to the CIC" : f.type === "nomatch" ? "If skipped: held, not charged" : "If skipped: split equally";
+  const dflt = pick ? `Selected: ${WHO[pick]}` : f.type === "unbooked" ? "If skipped: charged to the CIC" : f.type === "nomatch" ? "If skipped: held, not charged" : "If skipped: split equally";
   return (
     <div style={C.card}>
       <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
@@ -840,17 +843,17 @@ function ReviewCard({ f, i, n, note0, assigned, canEdit, onPick, onSkip, onBack,
         <div style={{ color: "#fff", fontWeight: 700, fontSize: 16 }}>{title}</div>
         <div style={C.muted}>{E.dayLabel(f.day)} · {hhmm(f.startMs)} to {hhmm(f.endMs)}{f.pitch ? ` · ${f.pitch === "p1" ? "Pitch One" : "Pitch Two"}` : ""}{f.kwh ? ` · ${f.kwh.toFixed(1)} kWh above always-on` : ""}</div>
         {f.note && <div style={{ ...C.muted, marginTop: 4 }}>{f.note}</div>}
-        <div style={{ ...C.muted, color: assigned ? WCOL[assigned] : "#f59e0b", marginTop: 6 }}>{dflt}</div>
+        <div style={{ ...C.muted, color: pick ? WCOL[pick] : "#f59e0b", marginTop: 6 }}>{dflt}</div>
         <input style={{ ...C.input, minHeight: 46, fontSize: 16, marginTop: 12 }} placeholder="What was happening? (e.g. seen on CCTV)" value={note} onChange={(e) => setNote(e.target.value)} />
         {canEdit && (
           <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => onPick(k, note.trim())} style={{ ...ghost, flex: 1, minHeight: 52, fontSize: 14, borderRadius: 12, background: assigned === k ? WCOL[k] : "#ffffff11", color: assigned === k ? "#fff" : "#dde6f5", border: `2px solid ${WCOL[k]}` }}>{k === "jf" ? "Just Football" : k === "hmw" ? "Hemsworth" : "CIC"}</button>)}
+            {Object.entries(WHO).map(([k, v]) => <button key={k} onClick={() => setPick(pick === k ? null : k)} style={{ ...ghost, flex: 1, minHeight: 52, fontSize: 14, borderRadius: 12, background: pick === k ? WCOL[k] : "#ffffff11", color: pick === k ? "#fff" : "#dde6f5", border: `2px solid ${WCOL[k]}` }}>{k === "jf" ? "Just Football" : k === "hmw" ? "Hemsworth" : "CIC"}</button>)}
           </div>
         )}
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
         <button style={{ ...bigGhost, fontSize: 14 }} onClick={onBack} aria-label="Previous item">◀ Back</button>
-        <button style={{ ...bigGhost, fontSize: 14 }} onClick={() => onSkip(note.trim())}>Skip</button>
+        <button style={{ ...big, fontSize: 15 }} onClick={() => (pick ? onPick(pick, note.trim()) : onSkip(note.trim()))}>{pick ? "Next" : "Skip"}</button>
       </div>
       <button style={{ ...ghost, marginTop: 10 }} onClick={onSkipAll}>Skip the rest and see the invoice</button>
     </div>
