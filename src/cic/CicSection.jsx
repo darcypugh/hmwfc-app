@@ -865,32 +865,54 @@ function ReviewCard({ f, i, n, note0, assigned, canEdit, onPick, onSkip, onBack,
 // mode: "self" = a volunteer can do it and tick it off. "pro" = a qualified contractor must do it, so we record who and keep their certificate.
 const FREQ = { weekly: { label: "Weekly", days: 7, soon: 2 }, monthly: { label: "Monthly", months: 1, soon: 7 }, annual: { label: "Yearly", months: 12, soon: 30 }, biennial: { label: "Every 2 years", months: 24, soon: 45 }, fiveyear: { label: "Every 5 years", months: 60, soon: 90 } };
 const FREQ_ORDER = ["weekly", "monthly", "annual", "biennial", "fiveyear"];
-const FIRE_LAW = "Regulatory Reform (Fire Safety) Order 2005: you must keep fire safety equipment in efficient working order.";
+const FIRE_LAW = "Required by the Regulatory Reform (Fire Safety) Order 2005, which says fire safety equipment must be kept in efficient working order.";
 const CHECK_SEED = [
-  ["Fire", "weekly", "Fire alarm test", "self", FIRE_LAW, ["Warn anyone in the building before you test", "Test one call point (a different one each week) and the alarm sounds", "The alarm can be heard in every area of the building", "The control panel shows no faults", "Silence and reset the panel afterwards"]],
-  ["Fire", "weekly", "Fire exits, doors and extinguishers walk-round", "self", FIRE_LAW + " Escape routes must be kept clear and usable at all times.", ["Every fire exit is unlocked and clear of obstructions", "Fire doors close fully and are not wedged open", "Exit signs are lit and undamaged", "Every extinguisher is in its place and not blocked"]],
-  ["Water", "weekly", "Legionella: run little-used taps and showers", "self", "HSE Legionella ACoP L8: control measures such as flushing little-used outlets must be carried out and recorded.", ["Run each little-used tap and shower for at least two minutes", "Note any that are not working or look or smell wrong"]],
-  ["Fire", "monthly", "Emergency lighting test", "self", FIRE_LAW + " Emergency lighting needs a short monthly test, recorded.", ["Run the short flash test on every emergency light", "Every light comes on, and none is damaged or blocked", "Report any failed light to your electrician"]],
-  ["Fire", "monthly", "Extinguisher visual check", "self", FIRE_LAW, ["Safety pin and tamper seal intact", "Gauge (if fitted) is in the green", "No visible damage, and the service tag is in date", "Each one is mounted or standing where it should be"]],
-  ["Bar and licensing", "monthly", "Cellar gas (CO2) check", "self", "Health and Safety at Work Act 1974 and COSHH: the risk from CO2 in cellars must be controlled.", ["CO2 detector is working (test button if fitted)", "Gas bottles are chained or secured upright", "No hiss or leak from regulators or pipework", "Cellar is ventilated and nobody is left working alone in it"]],
-  ["Building and insurance", "monthly", "First aid kits and accident book", "self", "Health and Safety (First-Aid) Regulations 1981: adequate first aid equipment must be provided.", ["First aid kits are fully stocked and in date", "Accident book is in place and easy to reach", "Any accidents since the last check are recorded (RIDDOR reported if needed)"]],
-  ["Fire", "annual", "Fire alarm service", "pro", FIRE_LAW + " The standard (BS 5839-1) expects a competent person to service the system, usually every 6 or 12 months.", []],
-  ["Fire", "annual", "Emergency lighting full service", "pro", FIRE_LAW + " A full-duration test by a competent person is needed once a year.", []],
-  ["Fire", "annual", "Fire extinguisher service", "pro", FIRE_LAW + " Annual service to BS 5306-3 by a competent engineer.", []],
-  ["Fire", "annual", "Fire risk assessment review", "pro", "Fire Safety Order 2005: you must have a fire risk assessment and keep it up to date. Use a competent assessor.", []],
-  ["Fire", "annual", "Fire drill", "self", "Fire Safety Order 2005: people must know what to do in a fire. Practise the evacuation at least yearly.", ["Everyone evacuated to the assembly point", "Roll call or headcount completed", "Time taken to clear the building recorded in the notes", "Any problems noted for the fire risk assessment"]],
-  ["Electrical and gas", "annual", "Gas safety certificate", "pro", "Gas Safety (Installation and Use) Regulations 1998: commercial catering and heating appliances must be checked yearly by a Gas Safe registered engineer.", []],
-  ["Electrical and gas", "annual", "PAT testing of portable appliances", "pro", "Electricity at Work Regulations 1989: portable equipment must be maintained safe. There is no fixed interval, so yearly is suggested.", []],
-  ["Bar and licensing", "annual", "Premises licence and DPS check", "self", "Licensing Act 2003: the licence summary must be displayed, the full licence kept on site, and the DPS details must be correct.", ["Premises licence summary is displayed", "Full licence is kept on the premises", "Designated Premises Supervisor details are correct and their personal licence is valid", "Challenge 25 notices are displayed", "Refusals book and incident book are in use and up to date"]],
-  ["Building and insurance", "annual", "Insurance renewal (public and employers' liability)", "pro", "Employers' Liability (Compulsory Insurance) Act 1969: you need at least 5 million pounds of cover if you have any employees, and the certificate should be displayed.", []],
-  ["Building and insurance", "annual", "Asbestos register check", "self", "Control of Asbestos Regulations 2012: the duty to manage asbestos in non-domestic buildings.", ["Asbestos register or survey is on site", "Known materials have been looked at and have not been damaged", "Anyone doing building work has seen the register first"]],
-  ["CIC admin", "annual", "CIC34 report and accounts to Companies House", "self", "Companies (Audit, Investigations and Community Enterprise) Act 2004: a CIC must file a CIC34 community interest company report with its accounts each year.", ["Accounts prepared and approved by the directors", "CIC34 report completed and signed", "Both filed at Companies House (attach the filing receipt)"]],
-  ["CIC admin", "annual", "Confirmation statement (Companies House)", "self", "Companies Act 2006: a confirmation statement must be filed at least once every 12 months.", ["Company details, directors and registered office checked", "Confirmation statement filed (attach the receipt)"]],
-  ["Water", "biennial", "Legionella risk assessment review", "pro", "HSE Legionella ACoP L8: a risk assessment must be in place and reviewed regularly, and whenever anything changes. Use a competent person.", []],
-  ["Electrical and gas", "fiveyear", "Electrical installation report (EICR)", "pro", "Electricity at Work Regulations 1989: the fixed wiring must be kept safe. Inspection every 5 years is standard, and your electrician may advise sooner.", []],
+  ["Fire", "weekly", "Fire alarm test", "self", FIRE_LAW + " The standard for alarm systems (BS 5839-1) asks for a weekly test.",
+    ["Everyone in the building was warned before the test", "A call point was tested (a different one from last week)", "The alarm was heard in every area of the building", "The control panel showed no faults", "The panel was silenced and reset afterwards"],
+    ["Tell everyone in the building (and any neighbours who might hear it) that you are about to test the alarm.", "Pick a call point that was not used last week, so every one gets tested in turn. Write down which one you used in the notes.", "Operate it with the test key that comes with the call point. Only press the glass or plastic element if there is no test key.", "Check the alarm sounds and can be heard in every area, including the kitchen, cellar, toilets and changing rooms.", "Look at the control panel. It should show the call point you tested and no fault lights.", "Silence the alarm and reset the panel using the instructions on it. Make sure it returns to normal.", "Report any problem to your alarm engineer straight away."]],
+  ["Fire", "weekly", "Fire exits, doors and extinguishers walk-round", "self", FIRE_LAW + " Escape routes must be kept clear and ready to use at all times.",
+    ["Every fire exit opens easily and the way outside is clear", "Fire doors close fully and are not wedged open", "Exit signs are lit and undamaged", "Corridors and stairways are clear of stock, bins and furniture", "Every extinguisher is in its place"],
+    ["Walk each escape route from inside the building to the final exit.", "Open every fire exit using its normal fastening (push bar or thumb turn). You should never need a key. Check the area outside is clear all the way to the assembly point.", "Check fire doors swing shut by themselves and latch. Look for wedges, damaged seals and large gaps.", "Make sure nothing is stored in corridors, on stairs or in front of exits.", "Check every exit sign is lit and not damaged.", "Check each extinguisher is on its bracket or stand and easy to reach."]],
+  ["Water", "weekly", "Legionella: run little-used taps and showers", "self", "Required by the HSE guidance on Legionella (ACoP L8). Little-used taps and showers must be run regularly, and it must be recorded.",
+    ["Every little-used tap and shower was run for at least two minutes", "Hot water got hot and cold water got cold", "Anything not working or looking or smelling wrong was noted"],
+    ["Make a list of every tap, shower and outlet that is not used most days (changing rooms, toilets, cleaning sinks, outside taps).", "Run the hot and cold water at each one for at least two minutes.", "For showers, point the head away from you and open a window or door. Try not to breathe in the spray.", "Check that the hot water gets hot and the cold water stays cold.", "Note any outlet that is blocked, discoloured, smells, or does not run properly, and report it."]],
+  ["Fire", "monthly", "Emergency lighting test", "self", FIRE_LAW + " Emergency lighting needs a short test every month, and the result must be recorded.",
+    ["A short test was run on every emergency light", "Every light and exit sign came on", "Lights are undamaged and not blocked", "The test key or switch was put back so the batteries recharge"],
+    ["Choose a quiet time, and tell anyone in the building what you are doing.", "Use the test key switch (or the test button on each light) to start a short test. Do not leave the lights on battery for long, because the batteries need to recharge.", "Walk round the building and check that every emergency light and exit sign stays lit.", "Look at the small indicator on each unit. Green normally means it is charging and healthy.", "Put the key switch back to normal so the batteries recharge.", "Write down any light that failed, flickered or shows a fault, and report it to your electrician."]],
+  ["Fire", "monthly", "Extinguisher visual check", "self", FIRE_LAW + " Extinguishers need a regular visual check as well as the yearly service.",
+    ["Each safety pin and tamper seal is intact", "Each pressure gauge (if fitted) is in the green", "There is no visible damage or corrosion", "Each service tag is in date", "Each extinguisher is in its correct place"],
+    ["Check each extinguisher is in its place, with its sign visible.", "If it has a pressure gauge, the needle should be in the green.", "Check the safety pin is in place and the tamper seal is not broken.", "Look over the hose, horn and body for damage, rust or leaks.", "Check the service label shows it was serviced within the last year.", "If one is damaged, discharged or missing, do not use it. Contact your extinguisher contractor."]],
+  ["Bar and licensing", "monthly", "Cellar gas (CO2) check", "self", "Required by the Health and Safety at Work Act 1974 and COSHH. The risk from CO2 gas in cellars must be controlled.",
+    ["The CO2 detector is working", "Gas bottles are secured upright", "There are no leaks from regulators or pipework", "The cellar vent is clear"],
+    ["Never go into the cellar alone. If the CO2 alarm is sounding, leave straight away, do not go back in, and ventilate it from outside.", "Press the test button on the CO2 detector and check the display looks normal.", "Check every gas bottle is chained or strapped upright.", "Look over the regulators, hoses and joints for damage, and listen for a hiss.", "Check the cellar vent or extraction is not blocked."]],
+  ["Building and insurance", "monthly", "First aid kits and accident book", "self", "Required by the Health and Safety (First-Aid) Regulations 1981. Suitable first aid equipment must be provided.",
+    ["Each first aid kit is complete and in date", "The accident book is in place and easy to reach", "Any accidents since the last check have been recorded"],
+    ["Open each first aid kit and compare it with the contents list.", "Replace anything used up or out of date.", "Check the accident book is somewhere everyone can find it.", "Check that any accidents since last time have been written down. Serious injuries may need reporting under RIDDOR."]],
+  ["Fire", "annual", "Fire alarm service", "pro", FIRE_LAW + " The alarm standard (BS 5839-1) expects a competent person to service the system, usually every 6 or 12 months.", [], null],
+  ["Fire", "annual", "Emergency lighting full service", "pro", FIRE_LAW + " A full-duration test by a competent person is needed once a year.", [], null],
+  ["Fire", "annual", "Fire extinguisher service", "pro", FIRE_LAW + " Extinguishers need an annual service to BS 5306-3 by a competent engineer.", [], null],
+  ["Fire", "annual", "Fire risk assessment review", "pro", "Required by the Fire Safety Order 2005. You must have a fire risk assessment and keep it up to date. Use a competent assessor.", [], null],
+  ["Fire", "annual", "Fire drill", "self", "Required by the Fire Safety Order 2005. People must know what to do in a fire, so practise the evacuation at least once a year.",
+    ["Everyone reached the assembly point", "A roll call or headcount was done", "The time taken to clear the building is written in the notes", "Any problems have been noted for the fire risk assessment"],
+    ["Agree a time, and choose someone to time the drill and someone to take the roll call.", "Sound the alarm.", "Everyone leaves by the nearest safe exit and goes to the assembly point.", "Check the building is empty, including the toilets, kitchen and cellar.", "Do a headcount or roll call at the assembly point.", "Note how long it took, and anything that went wrong. Then reset the alarm panel."]],
+  ["Electrical and gas", "annual", "Gas safety certificate", "pro", "Required by the Gas Safety (Installation and Use) Regulations 1998. Commercial gas appliances must be checked every year by a Gas Safe registered engineer.", [], null],
+  ["Electrical and gas", "annual", "PAT testing of portable appliances", "pro", "Required by the Electricity at Work Regulations 1989, which say portable equipment must be kept safe. There is no fixed interval, so yearly is suggested.", [], null],
+  ["Bar and licensing", "annual", "Premises licence and DPS check", "self", "Required by the Licensing Act 2003. The licence summary must be displayed, the full licence kept on site, and the DPS details must be correct.",
+    ["The premises licence summary is displayed", "The full licence is kept on the premises", "The Designated Premises Supervisor (DPS) details are correct", "Challenge 25 notices are displayed", "The refusals book and incident book are in use and up to date"], null],
+  ["Building and insurance", "annual", "Insurance renewal (public and employers' liability)", "pro", "Required by the Employers' Liability (Compulsory Insurance) Act 1969. If you have any employees you need at least £5 million of cover, and the certificate should be displayed.", [], null],
+  ["Building and insurance", "annual", "Asbestos register check", "self", "Required by the Control of Asbestos Regulations 2012, which put a duty on you to manage asbestos in non-domestic buildings.",
+    ["The asbestos register or survey is kept on site", "Known materials have been looked at and are undamaged", "Anyone doing building work has been shown the register first"], null],
+  ["Companies House", "annual", "CIC34 report and accounts", "self", "Required by the Companies (Audit, Investigations and Community Enterprise) Act 2004. A CIC must file a community interest company report (CIC34) with its accounts every year.",
+    ["The accounts have been prepared and approved by the directors", "The CIC34 report is completed and signed", "Both have been filed at Companies House (attach the receipt)"], null],
+  ["Companies House", "annual", "Confirmation statement", "self", "Required by the Companies Act 2006. A confirmation statement must be filed at least once every 12 months.",
+    ["The company details, directors and registered office have been checked", "The confirmation statement has been filed (attach the receipt)"], null],
+  ["Water", "biennial", "Legionella risk assessment review", "pro", "Required by the HSE guidance on Legionella (ACoP L8). A risk assessment must be in place and reviewed regularly, and whenever something changes. Use a competent person.", [], null],
+  ["Electrical and gas", "fiveyear", "Electrical installation report (EICR)", "pro", "Required by the Electricity at Work Regulations 1989, which say the fixed wiring must be kept safe. An inspection every 5 years is standard, and your electrician may advise sooner.", [], null],
 ];
-const SEED_INFO = {}; CHECK_SEED.forEach(([group, freq, name, mode, law, req]) => { SEED_INFO[name] = { mode, law, req }; });
-const infoOf = (c) => { const i = SEED_INFO[c.name] || {}; return { mode: c.mode || i.mode || "self", law: c.law || i.law || "", req: c.req || i.req || [] }; };
+const SEED_INFO = {}; CHECK_SEED.forEach(([group, freq, name, mode, law, req, howto]) => { SEED_INFO[name] = { mode, law, req, howto: howto || [] }; });
+// Suggested checks always use the latest wording. Custom checks keep what was saved on them.
+const infoOf = (c) => { const i = SEED_INFO[c.name]; return i ? { ...i } : { mode: c.mode || "self", law: c.law || "", req: c.req || [], howto: [] }; };
+const groupOf = (c) => (c.group === "CIC admin" ? "Companies House" : c.group);
 
 const prettyName = (email) => !email ? "" : email.split("@")[0].split(/[._-]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 const whoName = (u) => (u && (u.displayName || "").trim()) || prettyName(u && u.email);
@@ -929,6 +951,7 @@ function Checks({ db, user, role, checks }) {
   const canEdit = role === "admin" || role === "checks";
   const [openId, setOpenId] = useState(null);
   const [form, setForm] = useState(false);
+  const [how, setHow] = useState(false);
   const todayK = E.dayKey(new Date());
   const blank = { date: todayK, note: "", ticks: {}, company: "", engineer: "", phone: "", certNo: "", nextDue: "", result: "pass", file: null, busy: false };
   const [f, setF] = useState(blank);
@@ -943,10 +966,10 @@ function Checks({ db, user, role, checks }) {
 
   const seed = async () => {
     const patch = {};
-    CHECK_SEED.forEach(([group, freq, name, mode, law, req]) => { patch[`cic/checks/${uid()}`] = { group, freq, name, mode, law, req, lastDone: null, createdAt: Date.now() }; });
+    CHECK_SEED.forEach(([group, freq, name, mode]) => { patch[`cic/checks/${uid()}`] = { group, freq, name, mode, lastDone: null, createdAt: Date.now() }; });
     await update(ref(db), patch);
   };
-  const open = (c) => { setOpenId(openId === c.id ? null : c.id); setForm(false); setF(blank); };
+  const open = (c) => { setOpenId(openId === c.id ? null : c.id); setForm(false); setHow(false); setF(blank); };
 
   const submit = async (c) => {
     const info = infoOf(c); const pro = info.mode === "pro";
@@ -996,6 +1019,14 @@ function Checks({ db, user, role, checks }) {
   const Detail = ({ c }) => {
     const info = infoOf(c); const pro = info.mode === "pro";
     const lc = c.lastContractor; const cert = c.lastCert;
+    const HowTo = () => info.howto.length === 0 ? null : (
+      <div style={{ marginBottom: 12 }}>
+        <button style={{ ...bigGhost, minHeight: 44 }} onClick={() => setHow(!how)}>{how ? "Hide instructions" : "How to do this check"}</button>
+        {how && <ol style={{ margin: "10px 0 0", padding: "12px 12px 12px 32px", background: "#0d0c22", borderRadius: 10, color: "#dde6f5", fontSize: 14, lineHeight: 1.55 }}>
+          {info.howto.map((t, i) => <li key={i} style={{ marginBottom: 8 }}>{t}</li>)}
+        </ol>}
+      </div>
+    );
     const history = Object.values(c.log || {}).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 6);
     return (
       <div style={{ padding: "0 0 14px" }}>
@@ -1013,6 +1044,7 @@ function Checks({ db, user, role, checks }) {
         </div>
 
         {!form && <>
+          {HowTo()}
           {canEdit && <button style={big} onClick={() => { setForm(true); setF(blank); }}>{pro ? "Log contractor visit" : "Complete check"}</button>}
           {history.length > 0 && <details style={{ marginTop: 12 }}>
             <summary style={{ ...C.muted, cursor: "pointer", minHeight: 32 }}>History ({history.length})</summary>
@@ -1032,6 +1064,7 @@ function Checks({ db, user, role, checks }) {
         {form && !pro && <div>
           <h3 style={C.h}>{c.name}</h3>
           {info.law && <div style={{ ...C.muted, marginBottom: 10 }}><b style={{ color: "#aabbcc" }}>Why it is required:</b> {info.law}</div>}
+          {HowTo()}
           <label style={C.label}>To pass, confirm every item</label>
           {(info.req.length ? info.req : ["The check has been carried out as described"]).map((t, i) => (
             <label key={i} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: "12px 10px", marginBottom: 6, background: f.ticks[i] ? "#10b98118" : "#0d0c22", border: `1px solid ${f.ticks[i] ? "#10b98166" : "#ffffff14"}`, borderRadius: 10, cursor: "pointer", minHeight: 48 }}>
@@ -1103,6 +1136,7 @@ function Checks({ db, user, role, checks }) {
               <div style={{ fontSize: 11, color: "#8899bb" }}>{CHK_TXT[st]}</div>
             </div>)}
           </div>
+          <div style={{ ...C.muted, margin: "-4px 0 12px" }}>🔧 means a qualified contractor must do the check.</div>
           {FREQ_ORDER.map((fr) => {
             const rows = list.filter((c) => c.freq === fr).sort((a, b) => rank[a.st.state] - rank[b.st.state] || (a.name || "").localeCompare(b.name || ""));
             if (!rows.length) return null;
@@ -1114,10 +1148,13 @@ function Checks({ db, user, role, checks }) {
                     <div onClick={() => open(c)} style={{ display: "flex", gap: 10, alignItems: "center", padding: "12px 0", cursor: "pointer", minHeight: 48 }}>
                       <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: CHK_COL[c.st.state] }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ color: "#fff", fontSize: 14 }}>{c.name}</div>
-                        <div style={C.muted}>{c.group}{infoOf(c).mode === "pro" ? " · contractor" : ""}{c.lastDone ? ` · last done ${fmt(c.lastDone)}` : " · date to be added"}</div>
+                        <div style={{ color: "#fff", fontSize: 14 }}>{c.name}{infoOf(c).mode === "pro" ? <span title="Needs a contractor" aria-label="Needs a contractor" style={{ marginLeft: 6 }}>🔧</span> : null}</div>
+                        <div style={C.muted}>{groupOf(c)}</div>
                       </div>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: CHK_COL[c.st.state], whiteSpace: "nowrap" }}>{CHK_TXT[c.st.state]}</span>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: CHK_COL[c.st.state], whiteSpace: "nowrap" }}>{CHK_TXT[c.st.state]}</div>
+                        {c.lastDone && <div style={{ fontSize: 11, color: "#8899bb", whiteSpace: "nowrap" }}>({fmt(c.lastDone)})</div>}
+                      </div>
                     </div>
                     {openId === c.id && Detail({ c })}
                   </div>
