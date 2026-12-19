@@ -2182,7 +2182,7 @@ export default function App() {
     if (!fanUser || !fanUser.email) { setCicRole(null); return; }
     const unsub = onValue(ref(db, `cicAccess/${cicEmailKey(fanUser.email)}`), (snap) => {
       const v = snap.val();
-      setCicRole(v && ["admin", "finance", "checks"].includes(v.role) ? v.role : null);
+      setCicRole(v && ["admin", "cic", "finance", "section", "checks"].includes(v.role) ? v.role : null);
     }, () => setCicRole(null));
     return () => unsub();
   }, [fanUser]);

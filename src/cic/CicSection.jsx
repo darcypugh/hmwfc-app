@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { ref, onValue, update, push, set, runTransaction } from "firebase/database";
 import * as E from "./energyEngine";
+import { Takings, Events, Money } from "./Money";
 
 // ── Shared look (matches the admin panel) ────────────────────────────────────
 const C = {
@@ -565,7 +566,7 @@ function download(name, text) {
 }
 
 function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
-  const canEdit = role === "admin" || role === "finance";
+  const canEdit = role === "admin" || role === "cic";
   const [cycleDay, setCycleDay] = useState(11);
   const [from, setFrom] = useState(cycleFor(11).from);
   const [to, setTo] = useState(cycleFor(11).to);
@@ -602,8 +603,8 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     if (settings.standingChanges) setStChanges(toArr(settings.standingChanges).map((c) => ({ from: c.from, pence: String(c.pence) })));
   }, [settings, prefilled]);
   const saveDefaults = async () => {
-    await set(ref(db, "cic/settings/energy"), { cycleDay: +cycleDay || 11, standing: +standing || 0, vat: +vat || 0, levy: +levy || 0, grace: +grace || 0, rates: rates.map((r) => ({ start: r.start, end: r.end, pence: +r.pence || 0 })), standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), savedBy: user.email, savedAt: Date.now() });
-    alert("Settings saved.");
+    await update(ref(db, "cic/settings/energy"), { standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), savedBy: user.email, savedAt: Date.now() });
+    alert("Saved.");
   };
 
   const meterDays = useMemo(() => Object.keys(meter).sort(), [meter]);
@@ -692,26 +693,8 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
 
       {showSettings && canEdit && (
         <div style={C.card}>
-          <h3 style={C.h}>Supplier settings</h3>
-          <div style={C.muted}>Set once from the Valda contract and saved. You only need to change these if the supplier or tariff changes. Old invoices keep the rates they were made with.</div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
-            <Field label="Cycle starts on day"><input style={C.input} inputMode="numeric" value={cycleDay} onChange={(e) => setCycleDay(e.target.value)} /></Field>
-            <Field label="Standing charge (p/day)"><input style={C.input} inputMode="decimal" value={standing} onChange={(e) => setStanding(e.target.value)} /></Field>
-            <Field label="Levy (p/kWh)"><input style={C.input} inputMode="decimal" value={levy} onChange={(e) => setLevy(e.target.value)} /></Field>
-            <Field label="VAT %"><input style={C.input} inputMode="decimal" value={vat} onChange={(e) => setVat(e.target.value)} /></Field>
-            <Field label="Grace (minutes)"><input style={C.input} inputMode="numeric" value={grace} onChange={(e) => setGrace(e.target.value)} /></Field>
-          </div>
-          <label style={{ ...C.label, marginTop: 12 }}>Unit rate bands (pence per kWh)</label>
-          {rates.map((r, i) => (
-            <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
-              <input type="time" style={{ ...C.input, width: 110 }} value={r.start} onChange={(e) => setRates(rates.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} />
-              <span style={C.muted}>to</span>
-              <input style={{ ...C.input, width: 90 }} value={r.end} onChange={(e) => setRates(rates.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} placeholder="24:00" />
-              <input style={{ ...C.input, width: 110 }} inputMode="decimal" value={r.pence} onChange={(e) => setRates(rates.map((x, j) => (j === i ? { ...x, pence: e.target.value } : x)))} placeholder="p/kWh" />
-              {rates.length > 1 && <button style={danger} onClick={() => setRates(rates.filter((_, j) => j !== i))}>✕</button>}
-            </div>
-          ))}
-          <button style={ghost} onClick={() => setRates([...rates, { start: "00:00", end: "07:00", pence: "" }])}>+ Add a rate band (e.g. night rate)</button>
+          <h3 style={C.h}>Adjustments for this period</h3>
+          <div style={C.muted}>The supplier rates, VAT and billing cycle now live under Settings. Use this panel only for things that apply to the period you are working on.</div>
           <label style={{ ...C.label, marginTop: 14 }}>Standing charge changes part way through the period (optional)</label>
           {stChanges.map((c, i) => (
             <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
@@ -721,7 +704,7 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
             </div>
           ))}
           <button style={ghost} onClick={() => setStChanges([...stChanges, { from: "", pence: "" }])}>+ Add a standing charge change</button>
-          <div style={{ marginTop: 14 }}><button style={ghost} onClick={saveDefaults}>💾 Remember cycle, rates and VAT as defaults</button></div>
+          <div style={{ marginTop: 14 }}><button style={ghost} onClick={saveDefaults}>💾 Save standing charge changes</button></div>
 
           <h3 style={{ ...C.h, marginTop: 18 }}>Measured loads (from the meter)</h3>
           <div style={C.muted}>Always-on load is the quietest quarter of overnight readings each month. Floodlight loads are the typical rise during clean sessions (one pitch only, building not booked by Just Football).</div>
@@ -961,7 +944,8 @@ function Row({ k, children }) {
 const inp = { ...C.input, minHeight: 46, fontSize: 16, minWidth: 0, WebkitAppearance: "none" };
 
 function Checks({ db, user, role, checks }) {
-  const canEdit = role === "admin" || role === "checks";
+  const canEdit = true; // everyone who can open Checks can sign checks off
+  const isAdmin = role === "admin";
   const [openId, setOpenId] = useState(null);
   const [form, setForm] = useState(false);
   const [how, setHow] = useState(false);
@@ -1167,7 +1151,7 @@ function Checks({ db, user, role, checks }) {
       {list.length === 0 ? (
         <div style={C.card}>
           <div style={C.muted}>No checks set up yet. Load the suggested list for a licensed clubhouse and ground, then remove anything you do not have. Every check starts with no date, so nothing shows as overdue until you enter when it was last done.</div>
-          {canEdit && <button style={{ ...big, marginTop: 12 }} onClick={seed}>Load suggested checks</button>}
+          {isAdmin && <button style={{ ...big, marginTop: 12 }} onClick={seed}>Load suggested checks</button>}
         </div>
       ) : (
         <>
@@ -1207,7 +1191,7 @@ function Checks({ db, user, role, checks }) {
               </div>
             );
           })}
-          {canEdit && (
+          {isAdmin && (
             <div style={C.card}>
               <h3 style={C.h}>Add a check</h3>
               <input style={inp} placeholder="e.g. Defibrillator check" value={nName} onChange={(e) => setNName(e.target.value)} />
@@ -1224,10 +1208,68 @@ function Checks({ db, user, role, checks }) {
   );
 }
 
+// ── Settings (energy supplier, usage calendars, access) ─────────────────────
+function EnergySettings({ db, user, settings }) {
+  const [f, setF] = useState(null);
+  useEffect(() => {
+    if (f || !settings) return;
+    const rs = toArr(settings.rates).length ? toArr(settings.rates) : DEFAULTS.rates;
+    setF({ cycleDay: String(settings.cycleDay || DEFAULTS.cycleDay), standing: String(settings.standing != null ? settings.standing : DEFAULTS.standing), levy: String(settings.levy != null ? settings.levy : DEFAULTS.levy), vat: String(settings.vat != null ? settings.vat : DEFAULTS.vat), grace: String(settings.grace != null ? settings.grace : DEFAULTS.grace),
+      rates: rs.map((r) => (r.start === "00:30" && r.end === "07:30" ? { start: "00:00", end: "07:00", pence: String(r.pence) } : r.start === "07:30" && r.end === "24:00" ? { start: "07:00", end: "24:00", pence: String(r.pence) } : { start: r.start, end: r.end, pence: String(r.pence) })) });
+  }, [settings, f]);
+  if (!f) return <div style={C.card}><div style={C.muted}>Loading...</div></div>;
+  const set1 = (p) => setF({ ...f, ...p });
+  const save = async () => {
+    await update(ref(db, "cic/settings/energy"), { cycleDay: +f.cycleDay || 11, standing: +f.standing || 0, vat: +f.vat || 0, levy: +f.levy || 0, grace: +f.grace || 0, rates: f.rates.map((r) => ({ start: r.start, end: r.end, pence: +r.pence || 0 })), savedBy: user.email, savedAt: Date.now() });
+    alert("Energy settings saved.");
+  };
+  return (
+    <div style={C.card}>
+      <h3 style={C.h}>Energy supplier</h3>
+      <div style={C.muted}>Set from the Valda contract. You only need to change these if the supplier or tariff changes. Old invoices keep the rates they were made with.</div>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
+        <Field label="Cycle starts on day"><input style={{ ...C.input, minHeight: 44, fontSize: 16 }} inputMode="numeric" value={f.cycleDay} onChange={(e) => set1({ cycleDay: e.target.value })} /></Field>
+        <Field label="Standing charge (p/day)"><input style={{ ...C.input, minHeight: 44, fontSize: 16 }} inputMode="decimal" value={f.standing} onChange={(e) => set1({ standing: e.target.value })} /></Field>
+        <Field label="Levy (p/kWh)"><input style={{ ...C.input, minHeight: 44, fontSize: 16 }} inputMode="decimal" value={f.levy} onChange={(e) => set1({ levy: e.target.value })} /></Field>
+        <Field label="VAT %"><input style={{ ...C.input, minHeight: 44, fontSize: 16 }} inputMode="decimal" value={f.vat} onChange={(e) => set1({ vat: e.target.value })} /></Field>
+        <Field label="Grace (minutes)"><input style={{ ...C.input, minHeight: 44, fontSize: 16 }} inputMode="numeric" value={f.grace} onChange={(e) => set1({ grace: e.target.value })} /></Field>
+      </div>
+      <label style={{ ...C.label, marginTop: 12 }}>Unit rate bands (pence per kWh)</label>
+      {f.rates.map((r, i) => (
+        <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
+          <input type="time" style={{ ...C.input, width: 110, minHeight: 44 }} value={r.start} onChange={(e) => set1({ rates: f.rates.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)) })} />
+          <span style={C.muted}>to</span>
+          <input style={{ ...C.input, width: 80, minHeight: 44 }} value={r.end} onChange={(e) => set1({ rates: f.rates.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)) })} placeholder="24:00" />
+          <input style={{ ...C.input, width: 90, minHeight: 44 }} inputMode="decimal" value={r.pence} onChange={(e) => set1({ rates: f.rates.map((x, j) => (j === i ? { ...x, pence: e.target.value } : x)) })} placeholder="p/kWh" />
+          {f.rates.length > 1 && <button style={danger} onClick={() => set1({ rates: f.rates.filter((_, j) => j !== i) })}>✕</button>}
+        </div>
+      ))}
+      <button style={ghost} onClick={() => set1({ rates: [...f.rates, { start: "00:00", end: "07:00", pence: "" }] })}>+ Add a rate band</button>
+      <button style={{ ...big, marginTop: 14 }} onClick={save}>Save energy settings</button>
+    </div>
+  );
+}
+
+function Settings({ db, user, role, settings, cal, fixtures, access }) {
+  const secs = role === "admin" ? ["Energy supplier", "Usage calendars", "Access"] : ["Energy supplier", "Usage calendars"];
+  const [sec, setSec] = useState(secs[0]);
+  return (
+    <div style={wrap}>
+      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Settings</h2>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 10 }}>
+        {secs.map((x) => <button key={x} onClick={() => setSec(x)} style={{ ...ghost, flexShrink: 0, minHeight: 40, borderRadius: 20, padding: "6px 16px", whiteSpace: "nowrap", ...(sec === x ? { background: "#347ebf", color: "#fff", border: "1px solid #347ebf" } : {}) }}>{x}</button>)}
+      </div>
+      {sec === "Energy supplier" && <EnergySettings db={db} user={user} settings={settings} />}
+      {sec === "Usage calendars" && <Calendars db={db} cal={cal} canEdit={role === "admin"} fixtures={fixtures} user={user} />}
+      {sec === "Access" && role === "admin" && <Access db={db} access={access} user={user} />}
+    </div>
+  );
+}
+
 // ── Access (admin only) ─────────────────────────────────────────────────────
 function Access({ db, access, user }) {
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("finance");
+  const [role, setRole] = useState("cic");
   const list = Object.entries(access || {}).map(([k, v]) => ({ k, ...v }));
   const add = async () => {
     const em = email.trim().toLowerCase();
@@ -1245,13 +1287,13 @@ function Access({ db, access, user }) {
   return (
     <div style={C.card}>
       <h3 style={C.h}>Who can see the CIC section</h3>
-      <div style={C.muted}><b>Admin</b>: everything, including this list and calendars. <b>Finance</b>: energy bills, meter data and invoices (read and write), calendars (read only). <b>Checks</b>: compliance checks only (arrives with that tab). People must sign in with the same Google email.</div>
+      <div style={C.muted}><b>Admin</b>: everything, including this list. <b>CIC</b>: all the financials and invoices (energy, money, takings), the club calendar and checks. <b>Adult Section</b>: add and see bar takings, add events to the club calendar, and do checks, but no bills or invoices. <b>Checks only</b>: compliance checks and nothing else. People must sign in with the same Google email.</div>
       <table style={{ width: "100%", borderCollapse: "collapse", margin: "12px 0" }}>
         <tbody>{list.map((a) => <tr key={a.k}><td style={C.td}>{a.email}</td><td style={C.td}>{a.role}</td><td style={C.td}><button style={danger} onClick={() => remove(a)}>Remove</button></td></tr>)}</tbody>
       </table>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
         <Field label="Email" w={3}><input style={C.input} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@gmail.com" /></Field>
-        <Field label="Role"><select style={C.input} value={role} onChange={(e) => setRole(e.target.value)}><option value="admin">Admin</option><option value="finance">Finance</option><option value="checks">Checks</option></select></Field>
+        <Field label="Role"><select style={C.input} value={role} onChange={(e) => setRole(e.target.value)}><option value="admin">Admin</option><option value="cic">CIC</option><option value="section">Adult Section</option><option value="checks">Checks only</option></select></Field>
         <button style={primary} onClick={add}>Add / change</button>
       </div>
     </div>
@@ -1259,8 +1301,10 @@ function Access({ db, access, user }) {
 }
 
 // ── Shell ────────────────────────────────────────────────────────────────────
-export default function CicSection({ db, user, role, fixtures, onClose }) {
-  const tabs = role === "checks" ? ["Checks"] : role === "finance" ? ["Energy", "Calendars", "Checks"] : ["Energy", "Calendars", "Checks", "Access"];
+export default function CicSection({ db, user, role: roleRaw, fixtures, onClose }) {
+  const role = roleRaw === "finance" ? "cic" : roleRaw; // the old Finance role is now CIC
+  const ROLE_LABEL = { admin: "ADMIN", cic: "CIC", section: "ADULT SECTION", checks: "CHECKS ONLY" };
+  const tabs = role === "checks" ? ["Checks"] : role === "section" ? ["Takings", "Events", "Checks"] : role === "cic" ? ["Energy", "Money", "Takings", "Events", "Checks", "Settings"] : ["Energy", "Money", "Takings", "Events", "Checks", "Settings"];
   const [tab, setTab] = useState(tabs[0]);
   const [meter, setMeter] = useState({});
   const [cal, setCal] = useState({});
@@ -1268,7 +1312,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
   const [access, setAccess] = useState({});
   const [settings, setSettings] = useState(null);
   const [checks, setChecks] = useState({});
-  const canData = role === "admin" || role === "finance";
+  const canData = role === "admin" || role === "cic";
   const narrow = useNarrow();
 
   useEffect(() => sub(db, "cic/checks", (v) => setChecks(v || {})), [db]);
@@ -1291,7 +1335,7 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
       <div style={{ background: "#191740", borderBottom: "2px solid #347ebf44", padding: narrow ? "12px 14px" : "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
         <div>
           <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 18, fontWeight: 900, color: "#347ebf" }}>HMWFC CIC</div>
-          <div style={{ fontSize: 11, color: "#8899bb", letterSpacing: 1 }}>{role.toUpperCase()} · {user.email}</div>
+          <div style={{ fontSize: 11, color: "#8899bb", letterSpacing: 1 }}>{ROLE_LABEL[role] || String(role).toUpperCase()} · {user.email}</div>
         </div>
         <button style={{ ...danger, marginLeft: "auto" }} onClick={onClose}>✕ Close</button>
       </div>
@@ -1300,8 +1344,10 @@ export default function CicSection({ db, user, role, fixtures, onClose }) {
       </div>
       <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: narrow ? 12 : 24, paddingBottom: 80 }}>
         {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} settings={settings} />}
-        {tab === "Calendars" && <Calendars db={db} cal={cal} canEdit={role === "admin"} fixtures={fixtures} user={user} />}
-        {tab === "Access" && role === "admin" && <Access db={db} access={access} user={user} />}
+        {tab === "Money" && canData && <Money db={db} user={user} role={role} bills={bills} />}
+        {tab === "Takings" && <Takings db={db} user={user} role={role} />}
+        {tab === "Events" && <Events db={db} user={user} role={role} />}
+        {tab === "Settings" && canData && <Settings db={db} user={user} role={role} settings={settings} cal={cal} fixtures={fixtures} access={access} />}
         {tab === "Checks" && <Checks db={db} user={user} role={role} checks={checks} />}
       </div>
     </div>
