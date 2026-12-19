@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ref, set, update } from "firebase/database";
 import { C, primary, ghost, danger, big, bigGhost, wrap, inp, uid, sub, gbp, todayKey, addDays, weekStart, fmtDay, fmtShort, monthLabel, whoName, prettyName, uploadFile, deleteFile } from "./ui";
 
@@ -17,6 +17,7 @@ export function Takings({ db, user, role }) {
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const topRef = useRef(null);
   useEffect(() => sub(db, "cic/takings", (v) => setData(v || {})), [db]);
 
   const sum = (from, to) => Object.values(data).filter((e) => e.date >= from && e.date <= to).reduce((a, e) => a + (+e.total || 0), 0);
@@ -30,7 +31,7 @@ export function Takings({ db, user, role }) {
 
   const reset = () => { setTotal(""); setNote(""); setEditing(false); };
   const pick = (d) => { setDate(d); reset(); };
-  const startEdit = (e) => { setDate(e.date); setTotal(String(e.total)); setNote(e.note || ""); setEditing(true); window.scrollTo && window.scrollTo(0, 0); };
+  const startEdit = (e) => { setDate(e.date); setTotal(String(e.total)); setNote(e.note || ""); setEditing(true); setTimeout(() => { if (topRef.current) topRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
 
   const save = async () => {
     if (!date) return alert("Pick the date.");
@@ -49,15 +50,14 @@ export function Takings({ db, user, role }) {
   const del = async () => { if (window.confirm(`Delete the takings for ${fmtDay(date)}?`)) { await set(ref(db, `cic/takings/${date}`), null); reset(); } };
 
   return (
-    <div style={wrap}>
-      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Bar</h2>
+    <div>
       <div style={C.card}>
         <div style={C.label}>Takings this week (Mon to Sun)</div>
         <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 44, fontWeight: 900, color: "#fff", lineHeight: 1 }}>{gbp(thisWeek)}</div>
         <div style={{ ...C.muted, marginTop: 6 }}>Last week {gbp(lastWeek)}</div>
       </div>
 
-      <div style={C.card}>
+      <div style={C.card} ref={topRef}>
         <h3 style={C.h}>{editing ? "Edit takings" : "Add takings"}</h3>
         <Lbl top={false}>Date</Lbl>
         <input type="date" style={inp} value={date} max={today} onChange={(e) => pick(e.target.value)} />

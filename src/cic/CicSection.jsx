@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { ref, onValue, update, push, set, runTransaction } from "firebase/database";
 import * as E from "./energyEngine";
-import { Takings, Events, Money } from "./Money";
+import { Events, Money } from "./Money";
+import Bar from "./Bar";
 
 // ── Shared look (matches the admin panel) ────────────────────────────────────
 const C = {
@@ -585,7 +586,6 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
   const [res, setRes] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [supplierBill] = useState("");
-  const [showSettings, setShowSettings] = useState(false);
   const [showOther, setShowOther] = useState(false);
   const [ri, setRi] = useState(0);
   const [skipRest, setSkipRest] = useState(false);
@@ -601,12 +601,8 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
     if (settings.grace != null) setGrace(String(settings.grace));
     if (settings.rates && settings.rates.length) setRates(toArr(settings.rates).map((r) => (r.start === "00:30" && r.end === "07:30" ? { start: "00:00", end: "07:00", pence: String(r.pence) } : r.start === "07:30" && r.end === "24:00" ? { start: "07:00", end: "24:00", pence: String(r.pence) } : { start: r.start, end: r.end, pence: String(r.pence) }))); // supplier night hours are 00:00 to 07:00
     if (settings.standingChanges) setStChanges(toArr(settings.standingChanges).map((c) => ({ from: c.from, pence: String(c.pence) })));
+    if (settings.overrides) { const o = settings.overrides; setBaseOv(o.base != null ? String(o.base) : ""); setLoadOv({ p1: o.p1 != null ? String(o.p1) : "", p2: o.p2 != null ? String(o.p2) : "" }); setReason(o.reason || ""); }
   }, [settings, prefilled]);
-  const saveDefaults = async () => {
-    await update(ref(db, "cic/settings/energy"), { standingChanges: stChanges.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), savedBy: user.email, savedAt: Date.now() });
-    alert("Saved.");
-  };
-
   const meterDays = useMemo(() => Object.keys(meter).sort(), [meter]);
   const fullCal = useMemo(() => ({
     p1: toArr(cal.p1), bld: toArr(cal.bld),
@@ -686,40 +682,8 @@ function Energy({ db, user, role, meter, cal, fixtures, bills, settings }) {
 
   return (
     <div style={wrap}>
-      <div style={{ display: "flex", alignItems: "center", marginBottom: 12 }}>
-        <h2 style={{ ...C.h, fontSize: 24, margin: 0, flex: 1 }}>Energy</h2>
-        {canEdit && <button aria-label="Settings" onClick={() => setShowSettings((v) => !v)} style={{ ...ghost, minHeight: 44, minWidth: 44, fontSize: 18, borderRadius: 12 }}>⚙</button>}
-      </div>
-
-      {showSettings && canEdit && (
-        <div style={C.card}>
-          <h3 style={C.h}>Adjustments for this period</h3>
-          <div style={C.muted}>The supplier rates, VAT and billing cycle now live under Settings. Use this panel only for things that apply to the period you are working on.</div>
-          <label style={{ ...C.label, marginTop: 14 }}>Standing charge changes part way through the period (optional)</label>
-          {stChanges.map((c, i) => (
-            <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
-              <span style={C.muted}>From</span><input type="date" style={{ ...C.input, width: 150 }} value={c.from} onChange={(e) => setStChanges(stChanges.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} />
-              <input style={{ ...C.input, width: 110 }} inputMode="decimal" placeholder="p/day" value={c.pence} onChange={(e) => setStChanges(stChanges.map((x, j) => (j === i ? { ...x, pence: e.target.value } : x)))} />
-              <button style={danger} onClick={() => setStChanges(stChanges.filter((_, j) => j !== i))}>✕</button>
-            </div>
-          ))}
-          <button style={ghost} onClick={() => setStChanges([...stChanges, { from: "", pence: "" }])}>+ Add a standing charge change</button>
-          <div style={{ marginTop: 14 }}><button style={ghost} onClick={saveDefaults}>💾 Save standing charge changes</button></div>
-
-          <h3 style={{ ...C.h, marginTop: 18 }}>Measured loads (from the meter)</h3>
-          <div style={C.muted}>Always-on load is the quietest quarter of overnight readings each month. Floodlight loads are the typical rise during clean sessions (one pitch only, building not booked by Just Football).</div>
-          <table style={{ borderCollapse: "collapse", margin: "8px 0" }}>
-            <tbody>
-              <tr><td style={C.td}>Always-on (kWh per half hour)</td><td style={C.td}>{periodMonths.map((m) => `${m}: ${baseMap[m] != null ? baseMap[m].toFixed(3) : "n/a"}`).join(" · ")}</td><td style={C.td}><input style={{ ...C.input, width: 90 }} placeholder="override" value={baseOv} onChange={(e) => setBaseOv(e.target.value)} /></td></tr>
-              <tr><td style={C.td}>Pitch One (kWh per half hour)</td><td style={C.td}>{measured.p1 ? `${measured.p1.load.toFixed(2)} (from ${measured.p1.slots} slots, ${measured.p1.sessions} sessions)` : "not measurable yet"}</td><td style={C.td}><input style={{ ...C.input, width: 90 }} placeholder="override" value={loadOv.p1} onChange={(e) => setLoadOv({ ...loadOv, p1: e.target.value })} /></td></tr>
-              <tr><td style={C.td}>Pitch Two (kWh per half hour)</td><td style={C.td}>{measured.p2 ? `${measured.p2.load.toFixed(2)} (from ${measured.p2.slots} slots, ${measured.p2.sessions} sessions)` : "not measurable yet"}</td><td style={C.td}><input style={{ ...C.input, width: 90 }} placeholder="override" value={loadOv.p2} onChange={(e) => setLoadOv({ ...loadOv, p2: e.target.value })} /></td></tr>
-            </tbody>
-          </table>
-          {needsReason && <Field label="Reason for manual override (recorded with the bill)"><input style={C.input} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
-          
-          <button style={{ ...bigGhost, marginTop: 14 }} onClick={() => setShowSettings(false)}>Close settings</button>
-        </div>
-      )}
+      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Energy</h2>
+      {needsReason && <div style={{ background: "#f59e0b18", border: "1px solid #f59e0b55", borderRadius: 10, padding: 12, marginBottom: 12, fontSize: 13, color: "#f7d9a0", lineHeight: 1.5 }}>Manual load overrides are switched on, so calculations use your typed figures instead of the measured ones. Change or clear them under Settings, Energy supplier.</div>}
 
       {!res && (
         <>
@@ -1250,7 +1214,65 @@ function EnergySettings({ db, user, settings }) {
   );
 }
 
-function Settings({ db, user, role, settings, cal, fixtures, access }) {
+function EnergyAdjust({ db, user, settings, meter, cal, fixtures }) {
+  const [st, setSt] = useState(null);
+  const [ov, setOv] = useState({ base: "", p1: "", p2: "", reason: "" });
+  useEffect(() => {
+    if (st || !settings) return;
+    setSt(toArr(settings.standingChanges).map((c) => ({ from: c.from, pence: String(c.pence) })));
+    const o = settings.overrides || {};
+    setOv({ base: o.base != null ? String(o.base) : "", p1: o.p1 != null ? String(o.p1) : "", p2: o.p2 != null ? String(o.p2) : "", reason: o.reason || "" });
+  }, [settings, st]);
+  const days = useMemo(() => Object.keys(meter).sort(), [meter]);
+  const fullCal = useMemo(() => ({ p1: toArr(cal.p1), bld: toArr(cal.bld), p2: [...toArr(cal.p2), ...fixtureEntries(fixtures)] }), [cal, fixtures]);
+  const baseMap = useMemo(() => E.baseloadByMonth(meter), [meter]);
+  const measured = useMemo(() => (days.length ? E.measureLoads(meter, fullCal, baseMap, days[0], days[days.length - 1]) : { p1: null, p2: null }), [meter, fullCal, baseMap, days]);
+  if (!st) return null;
+  const anyOv = ov.base !== "" || ov.p1 !== "" || ov.p2 !== "";
+  const saveSt = async () => { await update(ref(db, "cic/settings/energy"), { standingChanges: st.filter((c) => c.from).map((c) => ({ from: c.from, pence: +c.pence || 0 })), savedBy: user.email, savedAt: Date.now() }); alert("Standing charge changes saved."); };
+  const saveOv = async () => {
+    if (anyOv && !ov.reason.trim()) return alert("Give a reason for the manual override. It is recorded with the bill.");
+    const o = anyOv ? { base: ov.base !== "" ? +ov.base : null, p1: ov.p1 !== "" ? +ov.p1 : null, p2: ov.p2 !== "" ? +ov.p2 : null, reason: ov.reason.trim() } : null;
+    await update(ref(db, "cic/settings/energy"), { overrides: o, savedBy: user.email, savedAt: Date.now() });
+    alert(anyOv ? "Overrides saved. They apply to every calculation until you clear them." : "Overrides cleared.");
+  };
+  const months = Object.keys(baseMap).sort().slice(-4);
+  const inpS = { ...C.input, minHeight: 44, fontSize: 16 };
+  return (
+    <>
+      <div style={C.card}>
+        <h3 style={C.h}>Standing charge changes</h3>
+        <div style={C.muted}>Only needed if the supplier changes the daily standing charge part way through a billing period.</div>
+        {st.map((c, i) => (
+          <div key={i} style={{ display: "flex", gap: 8, margin: "8px 0", alignItems: "center" }}>
+            <span style={C.muted}>From</span><input type="date" style={{ ...inpS, width: 150 }} value={c.from} onChange={(e) => setSt(st.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} />
+            <input style={{ ...inpS, width: 100 }} inputMode="decimal" placeholder="p/day" value={c.pence} onChange={(e) => setSt(st.map((x, j) => (j === i ? { ...x, pence: e.target.value } : x)))} />
+            <button style={danger} onClick={() => setSt(st.filter((_, j) => j !== i))}>✕</button>
+          </div>
+        ))}
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}><button style={ghost} onClick={() => setSt([...st, { from: "", pence: "" }])}>+ Add a change</button><button style={primary} onClick={saveSt}>Save</button></div>
+      </div>
+      <div style={C.card}>
+        <h3 style={C.h}>Measured loads</h3>
+        <div style={C.muted}>Always-on load is the quietest quarter of overnight readings each month. Floodlight loads are the typical rise during clean sessions. Leave the boxes empty to use the measured figures. Anything typed here applies to every calculation until you clear it.</div>
+        <div style={{ margin: "10px 0", fontSize: 13, color: "#dde6f5", lineHeight: 1.6 }}>
+          <div><b>Always-on</b> (kWh per half hour): {months.length ? months.map((m) => `${m}: ${baseMap[m].toFixed(3)}`).join(" · ") : "not enough meter data yet"}</div>
+          <div><b>Pitch One</b>: {measured.p1 ? `${measured.p1.load.toFixed(2)} (${measured.p1.sessions} sessions)` : "not measurable yet"}</div>
+          <div><b>Pitch Two</b>: {measured.p2 ? `${measured.p2.load.toFixed(2)} (${measured.p2.sessions} sessions)` : "not measurable yet"}</div>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Field label="Always-on override"><input style={inpS} inputMode="decimal" value={ov.base} onChange={(e) => setOv({ ...ov, base: e.target.value })} /></Field>
+          <Field label="Pitch One override"><input style={inpS} inputMode="decimal" value={ov.p1} onChange={(e) => setOv({ ...ov, p1: e.target.value })} /></Field>
+          <Field label="Pitch Two override"><input style={inpS} inputMode="decimal" value={ov.p2} onChange={(e) => setOv({ ...ov, p2: e.target.value })} /></Field>
+        </div>
+        {anyOv && <div style={{ marginTop: 10 }}><Field label="Reason (recorded with the bill)"><input style={inpS} value={ov.reason} onChange={(e) => setOv({ ...ov, reason: e.target.value })} /></Field></div>}
+        <button style={{ ...big, marginTop: 14 }} onClick={saveOv}>{anyOv ? "Save overrides" : "Save (no overrides)"}</button>
+      </div>
+    </>
+  );
+}
+
+function Settings({ db, user, role, settings, cal, fixtures, access, meter }) {
   const secs = role === "admin" ? ["Energy supplier", "Usage calendars", "Access"] : ["Energy supplier", "Usage calendars"];
   const [sec, setSec] = useState(secs[0]);
   return (
@@ -1259,7 +1281,7 @@ function Settings({ db, user, role, settings, cal, fixtures, access }) {
       <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 10 }}>
         {secs.map((x) => <button key={x} onClick={() => setSec(x)} style={{ ...ghost, flexShrink: 0, minHeight: 40, borderRadius: 20, padding: "6px 16px", whiteSpace: "nowrap", ...(sec === x ? { background: "#347ebf", color: "#fff", border: "1px solid #347ebf" } : {}) }}>{x}</button>)}
       </div>
-      {sec === "Energy supplier" && <EnergySettings db={db} user={user} settings={settings} />}
+      {sec === "Energy supplier" && <><EnergySettings db={db} user={user} settings={settings} /><EnergyAdjust db={db} user={user} settings={settings} meter={meter} cal={cal} fixtures={fixtures} /></>}
       {sec === "Usage calendars" && <Calendars db={db} cal={cal} canEdit={role === "admin"} fixtures={fixtures} user={user} />}
       {sec === "Access" && role === "admin" && <Access db={db} access={access} user={user} />}
     </div>
@@ -1305,7 +1327,7 @@ export default function CicSection({ db, user, role: roleRaw, fixtures, onClose 
   const role = roleRaw === "finance" ? "cic" : roleRaw; // the old Finance role is now CIC
   const ROLE_LABEL = { admin: "ADMIN", cic: "CIC", section: "ADULT SECTION", checks: "CHECKS ONLY" };
   const tabs = role === "checks" ? ["Checks"] : role === "section" ? ["Bar", "Events", "Checks"] : role === "cic" ? ["Energy", "Financials", "Bar", "Events", "Checks", "Settings"] : ["Energy", "Financials", "Bar", "Events", "Checks", "Settings"];
-  const [tab, setTab] = useState(tabs[0]);
+  const [tab, setTab] = useState(role === "section" ? "Bar" : role === "checks" ? "Checks" : "Financials"); // CIC and admin open on Financials, Adult Section on Bar
   const [meter, setMeter] = useState({});
   const [cal, setCal] = useState({});
   const [bills, setBills] = useState({});
@@ -1334,8 +1356,8 @@ export default function CicSection({ db, user, role: roleRaw, fixtures, onClose 
     <div data-no-pull="1" style={{ position: "fixed", inset: 0, background: "#060514", zIndex: 100, display: "flex", flexDirection: "column", overscrollBehavior: "contain" }}>
       <div style={{ background: "#191740", borderBottom: "2px solid #347ebf44", padding: narrow ? "12px 14px" : "14px 24px", display: "flex", alignItems: "center", gap: 16 }}>
         <div>
-          <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 18, fontWeight: 900, color: "#347ebf" }}>HMWFC CIC</div>
-          <div style={{ fontSize: 11, color: "#8899bb", letterSpacing: 1 }}>{ROLE_LABEL[role] || String(role).toUpperCase()} · {user.email}</div>
+          <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 18, fontWeight: 900, color: "#347ebf" }}>HMWFC Club Office</div>
+          <div style={{ fontSize: 11, color: "#8899bb", letterSpacing: 1 }}>{ROLE_LABEL[role] || String(role).toUpperCase()} · {whoName(user)}</div>
         </div>
         <button style={{ ...danger, marginLeft: "auto" }} onClick={onClose}>✕ Close</button>
       </div>
@@ -1345,9 +1367,9 @@ export default function CicSection({ db, user, role: roleRaw, fixtures, onClose 
       <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: narrow ? 12 : 24, paddingBottom: 80 }}>
         {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} settings={settings} />}
         {tab === "Financials" && canData && <Money db={db} user={user} role={role} bills={bills} />}
-        {tab === "Bar" && <Takings db={db} user={user} role={role} />}
+        {tab === "Bar" && <Bar db={db} user={user} role={role} />}
         {tab === "Events" && <Events db={db} user={user} role={role} />}
-        {tab === "Settings" && canData && <Settings db={db} user={user} role={role} settings={settings} cal={cal} fixtures={fixtures} access={access} />}
+        {tab === "Settings" && canData && <Settings db={db} user={user} role={role} settings={settings} cal={cal} fixtures={fixtures} access={access} meter={meter} />}
         {tab === "Checks" && <Checks db={db} user={user} role={role} checks={checks} />}
       </div>
     </div>
