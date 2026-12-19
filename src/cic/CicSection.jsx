@@ -965,6 +965,8 @@ function Checks({ db, user, role, checks }) {
   const [openId, setOpenId] = useState(null);
   const [form, setForm] = useState(false);
   const [how, setHow] = useState(false);
+  const [statusF, setStatusF] = useState(null);
+  const [groupF, setGroupF] = useState(null);
   const todayK = E.dayKey(new Date());
   const blank = { date: todayK, note: "", ticks: {}, company: "", engineer: "", phone: "", certNo: "", nextDue: "", result: "pass", file: null, busy: false };
   const [f, setF] = useState(blank);
@@ -1170,14 +1172,18 @@ function Checks({ db, user, role, checks }) {
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-            {["overdue", "soon", "none"].map((st) => <div key={st} style={{ flex: 1, background: "#191740", border: `1px solid ${CHK_COL[st]}55`, borderRadius: 12, padding: "10px 8px", textAlign: "center" }}>
+            {["overdue", "soon", "none"].map((st) => <div key={st} onClick={() => setStatusF(statusF === st ? null : st)} style={{ flex: 1, background: statusF === st ? CHK_COL[st] + "33" : "#191740", border: `${statusF === st ? 2 : 1}px solid ${CHK_COL[st]}${statusF === st ? "" : "55"}`, borderRadius: 12, padding: "10px 8px", textAlign: "center", cursor: "pointer", boxSizing: "border-box" }}>
               <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 28, fontWeight: 900, color: CHK_COL[st] }}>{count(st)}</div>
               <div style={{ fontSize: 11, color: "#8899bb" }}>{CHK_TXT[st]}</div>
             </div>)}
           </div>
+          <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, marginBottom: 6, WebkitOverflowScrolling: "touch" }}>
+            {[null, ...Array.from(new Set(list.map(groupOf))).sort()].map((g) => <button key={g || "all"} onClick={() => setGroupF(groupF === g ? null : g)} style={{ ...ghost, flexShrink: 0, minHeight: 38, borderRadius: 19, padding: "6px 14px", whiteSpace: "nowrap", ...(groupF === g ? { background: "#347ebf", color: "#fff", border: "1px solid #347ebf" } : {}) }}>{g || "All"}</button>)}
+          </div>
+          {(statusF || groupF) && <div style={{ ...C.muted, marginBottom: 8 }}>Showing {[statusF && CHK_TXT[statusF].toLowerCase(), groupF].filter(Boolean).join(" in ")}. <span style={{ color: "#6aa8ff", cursor: "pointer", textDecoration: "underline" }} onClick={() => { setStatusF(null); setGroupF(null); }}>Show everything</span></div>}
           <div style={{ ...C.muted, margin: "-4px 0 12px" }}>🔧 means a qualified contractor must do the check.</div>
           {FREQ_ORDER.map((fr) => {
-            const rows = list.filter((c) => c.freq === fr).sort((a, b) => rank[a.st.state] - rank[b.st.state] || (a.name || "").localeCompare(b.name || ""));
+            const rows = list.filter((c) => c.freq === fr && (!groupF || groupOf(c) === groupF) && (!statusF || c.st.state === statusF || (statusF === "overdue" && c.st.state === "fail"))).sort((a, b) => rank[a.st.state] - rank[b.st.state] || (a.name || "").localeCompare(b.name || ""));
             if (!rows.length) return null;
             return (
               <div key={fr} style={C.card}>
