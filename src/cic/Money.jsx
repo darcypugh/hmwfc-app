@@ -50,9 +50,9 @@ export function Takings({ db, user, role }) {
 
   return (
     <div style={wrap}>
-      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Bar takings</h2>
+      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Bar</h2>
       <div style={C.card}>
-        <div style={C.label}>This week (Mon to Sun)</div>
+        <div style={C.label}>Takings this week (Mon to Sun)</div>
         <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 44, fontWeight: 900, color: "#fff", lineHeight: 1 }}>{gbp(thisWeek)}</div>
         <div style={{ ...C.muted, marginTop: 6 }}>Last week {gbp(lastWeek)}</div>
       </div>
@@ -181,14 +181,13 @@ export function Events({ db, user, role }) {
 
 // ── Money ledger (bills out, money in, Just Football balance) ───────────────
 const OUT_CATS = ["Electricity", "Gas", "Water", "Bar stock", "Food", "Repairs and maintenance", "Insurance", "Cleaning", "Licences and fees", "Other"];
-const IN_CATS = ["Just Football payment", "Grant", "Donation", "Hire", "Other"];
+const IN_CATS = ["Grant", "Donation", "Hire", "Other"];
 const monthOf = (k) => (k || "").slice(0, 7);
 const csvCell = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
 
 export function Money({ db, user, role, bills }) {
   const [entries, setEntries] = useState({});
   const [takings, setTakings] = useState({});
-  const [opening, setOpening] = useState(0);
   const [form, setForm] = useState(null);
   const [step, setStep] = useState(1);
   const [filter, setFilter] = useState("all");
@@ -196,9 +195,13 @@ export function Money({ db, user, role, bills }) {
   const [openId, setOpenId] = useState(null);
   const [paidDate, setPaidDate] = useState(todayKey());
   const [busy, setBusy] = useState(false);
-  const [openingEdit, setOpeningEdit] = useState(null);
+  const [view, setView] = useState("overview");
+  const [dir, setDir] = useState("all");
+  const [cat, setCat] = useState("all");
+  const [q, setQ] = useState("");
+  const [fileOnly, setFileOnly] = useState(false);
   const today = todayKey();
-  useEffect(() => { const u = [sub(db, "cic/ledger", (v) => setEntries(v || {})), sub(db, "cic/takings", (v) => setTakings(v || {})), sub(db, "cic/settings/jfOpening", (v) => setOpening(+v || 0))]; return () => u.forEach((f) => f()); }, [db]);
+  useEffect(() => { const u = [sub(db, "cic/ledger", (v) => setEntries(v || {})), sub(db, "cic/takings", (v) => setTakings(v || {}))]; return () => u.forEach((f) => f()); }, [db]);
 
   const all = useMemo(() => Object.entries(entries).map(([id, e]) => ({ ...e, id })), [entries]);
   const isOverdue = (e) => e.type === "out" && e.status !== "paid" && e.dueDate && e.dueDate < today;
@@ -213,11 +216,6 @@ export function Money({ db, user, role, bills }) {
     && (filter === "all" || (filter === "out" && e.type === "out") || (filter === "in" && e.type === "in") || (filter === "unpaid" && e.type === "out" && e.status !== "paid")))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 
-  // Just Football balance
-  const issued = Object.values(bills || {}).filter((b) => b.status === "issued" && b.invoice).reduce((a, b) => a + (+b.invoice.gross || 0), 0);
-  const jfPaid = sumOf(all.filter((e) => e.type === "in" && e.category === "Just Football payment"));
-  const jfOwed = Math.round((issued + opening - jfPaid) * 100) / 100;
-
   // Monthly summary
   const sm = month === "all" ? thisMonth : month;
   const smE = all.filter((e) => monthOf(e.date) === sm);
@@ -225,6 +223,10 @@ export function Money({ db, user, role, bills }) {
   const outTot = sumOf(smE.filter((e) => e.type === "out")); const inTot = sumOf(smE.filter((e) => e.type === "in"));
   const barTot = Object.values(takings).filter((t) => monthOf(t.date) === sm).reduce((a, t) => a + (+t.total || 0), 0);
 
+  const invCats = [...new Set(all.filter((e) => dir === "all" || e.type === dir).map((e) => e.category).filter(Boolean))].sort();
+  const invList = all.filter((e) => (dir === "all" || e.type === dir) && (cat === "all" || e.category === cat) && (month === "all" || monthOf(e.date) === month) && (!fileOnly || e.file)
+    && (!q.trim() || `${e.party} ${e.ref || ""} ${e.note || ""}`.toLowerCase().includes(q.trim().toLowerCase()))).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
+  const invTotal = sumOf(invList);
   const parties = [...new Set(all.map((e) => e.party).filter(Boolean))].sort();
   const blank = { type: "out", party: "", category: "", date: today, total: "", vat: "", ref: "", dueDate: "", status: "due", paidDate: today, note: "", file: null };
   const startAdd = () => { setForm(blank); setStep(1); };
@@ -256,7 +258,6 @@ export function Money({ db, user, role, bills }) {
   };
   const markPaid = async (e) => { if (!paidDate) return alert("Pick the date it was paid."); await update(ref(db, `cic/ledger/${e.id}`), { status: "paid", paidDate, editedAt: Date.now(), editedBy: whoName(user) }); };
   const del = async (e) => { if (!window.confirm(`Delete this entry (${e.party}, ${gbp(e.total)})? This cannot be undone.`)) return; if (e.file && e.file.path) deleteFile(e.file.path); await set(ref(db, `cic/ledger/${e.id}`), null); setOpenId(null); };
-  const saveOpening = async () => { const n = Number(openingEdit); if (!isFinite(n)) return alert("Enter a number, for example 18000."); await set(ref(db, "cic/settings/jfOpening"), Math.round(n * 100) / 100); setOpeningEdit(null); };
   const exportCsv = () => {
     const rows = [["Date", "Type", "Party", "Category", "Reference", "Total", "VAT", "Due date", "Status", "Paid date", "Notes", "Entered by"]];
     shown.slice().reverse().forEach((e) => rows.push([e.date, e.type === "out" ? "Money out" : "Money in", e.party, e.category, e.ref || "", (+e.total).toFixed(2), e.vat != null ? (+e.vat).toFixed(2) : "", e.dueDate || "", e.status, e.paidDate || "", e.note || "", e.byName || prettyName(e.byEmail)]));
@@ -268,8 +269,40 @@ export function Money({ db, user, role, bills }) {
 
   return (
     <div style={wrap}>
-      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Money</h2>
-      {!form && <>
+      <h2 style={{ ...C.h, fontSize: 24, margin: "0 0 12px" }}>Financials</h2>
+      {!form && <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+        {[["overview", "Overview"], ["invoices", "Invoices"]].map(([v, t]) => <button key={v} onClick={() => setView(v)} style={{ ...ghost, flex: 1, minHeight: 44, borderRadius: 12, ...(view === v ? { background: "#347ebf", color: "#fff", border: "1px solid #347ebf" } : {}) }}>{t}</button>)}
+      </div>}
+      {!form && view === "invoices" && <>
+        <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8 }}>
+          {[["all", "All"], ["out", "Money out"], ["in", "Money in"]].map(([v, t]) => <button key={v} onClick={() => { setDir(v); setCat("all"); }} style={{ ...ghost, flexShrink: 0, minHeight: 38, borderRadius: 19, padding: "6px 14px", ...(dir === v ? { background: "#347ebf", color: "#fff", border: "1px solid #347ebf" } : {}) }}>{t}</button>)}
+          <button onClick={() => setFileOnly(!fileOnly)} style={{ ...ghost, flexShrink: 0, minHeight: 38, borderRadius: 19, padding: "6px 14px", ...(fileOnly ? { background: "#10b98133", color: "#fff", border: "1px solid #10b981" } : {}) }}>With file only</button>
+        </div>
+        <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8 }}>
+          {["all", ...invCats].map((c) => <button key={c} onClick={() => setCat(c)} style={{ ...ghost, flexShrink: 0, minHeight: 36, borderRadius: 18, padding: "5px 12px", whiteSpace: "nowrap", ...(cat === c ? { background: "#347ebf", color: "#fff", border: "1px solid #347ebf" } : {}) }}>{c === "all" ? "All categories" : c}</button>)}
+        </div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <input style={{ ...inp, flex: 1 }} placeholder="Search name, reference or notes" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select style={{ ...C.input, width: "auto", minHeight: 46, fontSize: 15 }} value={month} onChange={(e) => setMonth(e.target.value)}><option value="all">All months</option>{months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select>
+        </div>
+        <div style={C.card}>
+          <div style={{ ...C.muted, marginBottom: 6 }}>{invList.length} {invList.length === 1 ? "invoice" : "invoices"} · {gbp(invTotal)}</div>
+          {invList.length === 0 && <div style={C.muted}>Nothing matches. Try clearing a filter.</div>}
+          {invList.map((e) => (
+            <div key={e.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "12px 0", borderTop: "1px solid #ffffff0f", minHeight: 48 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ color: "#fff", fontSize: 14 }}>{e.party}</div>
+                <div style={C.muted}>{fmtShort(e.date)} {e.date.slice(0, 4)} · {e.category}{e.ref ? ` · ${e.ref}` : ""}</div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ color: e.type === "in" ? "#10b981" : "#fff", fontWeight: 700 }}>{e.type === "in" ? "+" : ""}{gbp(e.total)}</div>
+                {e.file ? <a href={e.file.url} target="_blank" rel="noreferrer" style={{ color: "#6aa8ff", fontSize: 12 }}>View invoice</a> : <span style={{ fontSize: 12, color: "#8899bb" }}>No file</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </>}
+      {!form && view === "overview" && <>
         <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
           {tile(overdue.length, "Overdue", "#ef4444", gbp(sumOf(overdue)))}
           {tile(soon.length, "Due in 7 days", "#f59e0b", gbp(sumOf(soon)))}
@@ -278,26 +311,15 @@ export function Money({ db, user, role, bills }) {
         <button style={{ ...big, marginBottom: 12 }} onClick={startAdd}>+ Add bill or payment</button>
 
         <div style={C.card}>
-          <h3 style={C.h}>Just Football balance</h3>
-          <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 38, fontWeight: 900, color: jfOwed > 0 ? "#f59e0b" : "#10b981", lineHeight: 1 }}>{gbp(jfOwed)}</div>
-          <div style={{ ...C.muted, margin: "4px 0 10px" }}>{jfOwed > 0 ? "currently owed to the CIC" : "nothing owed"}</div>
-          {[["Recharge invoices issued", issued], ["Opening balance (historic)", opening], ["Payments received", -jfPaid]].map(([k, v]) => <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderTop: "1px solid #ffffff0f", fontSize: 13, color: "#dde6f5" }}><span>{k}</span><span>{v < 0 ? "-" : ""}{gbp(Math.abs(v))}</span></div>)}
-          {openingEdit == null
-            ? <button style={{ ...ghost, marginTop: 10 }} onClick={() => setOpeningEdit(String(opening || ""))}>Set opening balance</button>
-            : <div style={{ display: "flex", gap: 8, marginTop: 10 }}><input style={{ ...inp, flex: 1 }} inputMode="decimal" placeholder="e.g. 18000" value={openingEdit} onChange={(e) => setOpeningEdit(e.target.value)} /><button style={primary} onClick={saveOpening}>Save</button><button style={ghost} onClick={() => setOpeningEdit(null)}>Cancel</button></div>}
-          <div style={{ ...C.muted, marginTop: 8 }}>Counts invoices marked "issued" in Energy, plus the opening balance you set, less any money in logged as "Just Football payment".</div>
-        </div>
-
-        <div style={C.card}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
             <h3 style={{ ...C.h, margin: 0, flex: 1 }}>Totals for</h3>
             <select style={{ ...C.input, width: "auto", minHeight: 40, fontSize: 15 }} value={sm} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select>
           </div>
-          {[["Money out", outTot, "#ef4444", byCat("out")], ["Money in (logged)", inTot, "#10b981", byCat("in")]].map(([t, v, col, rows]) => <div key={t} style={{ marginBottom: 10 }}>
+          {[["Money out", outTot, "#ef4444", byCat("out")], ["Money in", inTot, "#10b981", byCat("in")]].map(([t, v, col, rows]) => <div key={t} style={{ marginBottom: 10 }}>
             <div style={{ display: "flex", justifyContent: "space-between", color: "#fff", fontSize: 14, fontWeight: 700 }}><span>{t}</span><span style={{ color: col }}>{gbp(v)}</span></div>
             {rows.map(([c, a]) => <div key={c} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#8899bb", padding: "2px 0 2px 10px" }}><span>{c}</span><span>{gbp(a)}</span></div>)}
           </div>)}
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#dde6f5", borderTop: "1px solid #ffffff0f", paddingTop: 8 }}><span>Bar takings (from Takings)</span><b>{gbp(barTot)}</b></div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#dde6f5", borderTop: "1px solid #ffffff0f", paddingTop: 8 }}><span>Bar takings (from the Bar tab)</span><b>{gbp(barTot)}</b></div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#fff", fontWeight: 700, paddingTop: 6 }}><span>Net for the month</span><span style={{ color: inTot + barTot - outTot >= 0 ? "#10b981" : "#ef4444" }}>{gbp(inTot + barTot - outTot)}</span></div>
         </div>
 
@@ -346,11 +368,11 @@ export function Money({ db, user, role, bills }) {
             <div style={{ display: "flex", gap: 8 }}>
               {[["out", "Money out"], ["in", "Money in"]].map(([v, t]) => <button key={v} onClick={() => set1({ type: v, category: "" })} style={{ ...ghost, flex: 1, minHeight: 48, borderRadius: 12, ...(form.type === v ? { background: v === "out" ? "#ef444433" : "#10b98133", color: "#fff", border: `1px solid ${v === "out" ? "#ef4444" : "#10b981"}` } : {}) }}>{t}</button>)}
             </div>
-            <Lbl>{form.type === "out" ? "Who is it from?" : "Who is it from?"}</Lbl>
-            <input style={inp} list="ledger-parties" value={form.party} onChange={(e) => set1({ party: e.target.value })} placeholder={form.type === "out" ? "e.g. Valda Energy" : "e.g. Just Football"} />
+            <Lbl>Who is it from?</Lbl>
+            <input style={inp} list="ledger-parties" value={form.party} onChange={(e) => set1({ party: e.target.value })} placeholder={form.type === "out" ? "e.g. Valda Energy" : "e.g. Hemsworth Council"} />
             <datalist id="ledger-parties">{parties.map((p) => <option key={p} value={p} />)}</datalist>
             <Lbl>Category</Lbl>
-            <select style={inp} value={form.category} onChange={(e) => set1({ category: e.target.value, party: e.target.value === "Just Football payment" && !form.party ? "Just Football" : form.party })}><option value="">Choose...</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <select style={inp} value={form.category} onChange={(e) => set1({ category: e.target.value })}><option value="">Choose...</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}</select>
           </>}
           {step === 2 && <>
             <Lbl top={false}>{form.type === "out" ? "Invoice date" : "Date received"}</Lbl>

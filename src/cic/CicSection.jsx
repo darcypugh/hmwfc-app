@@ -1304,7 +1304,7 @@ function Access({ db, access, user }) {
 export default function CicSection({ db, user, role: roleRaw, fixtures, onClose }) {
   const role = roleRaw === "finance" ? "cic" : roleRaw; // the old Finance role is now CIC
   const ROLE_LABEL = { admin: "ADMIN", cic: "CIC", section: "ADULT SECTION", checks: "CHECKS ONLY" };
-  const tabs = role === "checks" ? ["Checks"] : role === "section" ? ["Takings", "Events", "Checks"] : role === "cic" ? ["Energy", "Money", "Takings", "Events", "Checks", "Settings"] : ["Energy", "Money", "Takings", "Events", "Checks", "Settings"];
+  const tabs = role === "checks" ? ["Checks"] : role === "section" ? ["Bar", "Events", "Checks"] : role === "cic" ? ["Energy", "Financials", "Bar", "Events", "Checks", "Settings"] : ["Energy", "Financials", "Bar", "Events", "Checks", "Settings"];
   const [tab, setTab] = useState(tabs[0]);
   const [meter, setMeter] = useState({});
   const [cal, setCal] = useState({});
@@ -1344,8 +1344,8 @@ export default function CicSection({ db, user, role: roleRaw, fixtures, onClose 
       </div>
       <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: narrow ? 12 : 24, paddingBottom: 80 }}>
         {tab === "Energy" && <Energy db={db} user={user} role={role} meter={meter} cal={cal} fixtures={fixtures} bills={bills} settings={settings} />}
-        {tab === "Money" && canData && <Money db={db} user={user} role={role} bills={bills} />}
-        {tab === "Takings" && <Takings db={db} user={user} role={role} />}
+        {tab === "Financials" && canData && <Money db={db} user={user} role={role} bills={bills} />}
+        {tab === "Bar" && <Takings db={db} user={user} role={role} />}
         {tab === "Events" && <Events db={db} user={user} role={role} />}
         {tab === "Settings" && canData && <Settings db={db} user={user} role={role} settings={settings} cal={cal} fixtures={fixtures} access={access} />}
         {tab === "Checks" && <Checks db={db} user={user} role={role} checks={checks} />}
