@@ -1021,6 +1021,22 @@ function Checks({ db, user, role, checks }) {
       setForm(false); setF(blank);
     } catch (e) { alert("Could not save: " + (e && e.message ? e.message : e)); setF((x) => ({ ...x, busy: false })); }
   };
+  const deleteEntry = async (c, key, h) => {
+    if (!window.confirm(`Delete this entry (${fmt(h.date)}, ${h.byName || prettyName(h.by)})? This cannot be undone.`)) return;
+    try {
+      await set(ref(db, `cic/checks/${c.id}/log/${key}`), null);
+      if (h.cert && h.cert.path) { try { const { getStorage, ref: sRef, deleteObject } = await import("firebase/storage"); await deleteObject(sRef(getStorage(), h.cert.path)); } catch (e) { /* file may already be gone */ } }
+      const left = Object.entries(c.log || {}).filter(([k]) => k !== key).map(([, v]) => v).sort((a, b) => (b.at || 0) - (a.at || 0));
+      const lastPass = left.filter((v) => v.result !== "fail").sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.at || 0) - (a.at || 0))[0];
+      const newest = left[0];
+      const patch = lastPass
+        ? { lastDone: lastPass.date, lastBy: lastPass.by || null, lastByName: lastPass.byName || null, lastNote: lastPass.note || null, lastContractor: lastPass.contractor || null, lastCert: lastPass.cert || null, nextDue: lastPass.nextDue || null }
+        : { lastDone: null, lastBy: null, lastByName: null, lastNote: null, lastContractor: null, lastCert: null, nextDue: null };
+      if (newest && newest.result === "fail" && (!lastPass || (newest.at || 0) > (lastPass.at || 0))) Object.assign(patch, { lastResult: "fail", failNote: newest.note || null, failDate: newest.date, failByName: newest.byName || null });
+      else Object.assign(patch, { lastResult: lastPass ? "pass" : null, failNote: null, failDate: null, failByName: null });
+      await update(ref(db, `cic/checks/${c.id}`), patch);
+    } catch (e) { alert("Could not delete: " + (e && e.message ? e.message : e)); }
+  };
   const setFreq = (c, fr) => update(ref(db, `cic/checks/${c.id}`), { freq: fr });
   const remove = async (c) => { if (window.confirm(`Remove "${c.name}"?`)) { await set(ref(db, `cic/checks/${c.id}`), null); setOpenId(null); } };
   const addCheck = async () => {
@@ -1047,7 +1063,7 @@ function Checks({ db, user, role, checks }) {
         <button style={{ ...ghost, marginTop: 10, minHeight: 40 }} onClick={() => { const txt = `${c.name}\n\n${info.scope}`; if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => alert("Copied. You can paste it into an email or message to the contractor."), () => alert(txt)); else alert(txt); }}>Copy for the contractor</button>
       </div>
     );
-    const history = Object.values(c.log || {}).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 6);
+    const history = Object.entries(c.log || {}).map(([k, v]) => ({ ...v, k })).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 20);
     return (
       <div style={{ padding: "0 0 14px" }}>
         <div style={{ background: "#0d0c22", borderRadius: 10, padding: "6px 12px", marginBottom: 12 }}>
@@ -1074,6 +1090,7 @@ function Checks({ db, user, role, checks }) {
               {h.contractor && h.contractor.company ? ` · ${h.contractor.company}` : ""}
               {h.note ? <div style={C.muted}>{h.note}</div> : null}
               {h.cert && <a href={h.cert.url} target="_blank" rel="noreferrer" style={{ color: "#6aa8ff", fontSize: 12 }}>{h.cert.name || "Certificate"}</a>}
+              {role === "admin" && <div><button style={{ ...danger, marginTop: 6, padding: "6px 12px", fontSize: 12 }} onClick={() => deleteEntry(c, h.k, h)}>Delete entry</button></div>}
             </div>)}
           </details>}
           {role === "admin" && <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
