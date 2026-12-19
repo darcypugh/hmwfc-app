@@ -909,6 +909,8 @@ const CHECK_SEED = [
   ["Water", "biennial", "Legionella risk assessment review", "pro", "Required by the HSE guidance on Legionella (ACoP L8). A risk assessment must be in place and reviewed regularly, and whenever something changes. Use a competent person.", [], null],
   ["Electrical and gas", "fiveyear", "Electrical installation report (EICR)", "pro", "Required by the Electricity at Work Regulations 1989, which say the fixed wiring must be kept safe. An inspection every 5 years is standard, and your electrician may advise sooner.", [], null],
 ];
+// Names used by the first version of the list, so checks you already loaded pick up the new wording and settings.
+const LEGACY = { "Fire alarm service (competent person)": "Fire alarm service", "Gas safety certificate (kitchen and boiler)": "Gas safety certificate", "CIC34 report and accounts to Companies House": "CIC34 report and accounts", "Confirmation statement (Companies House)": "Confirmation statement", "Fire alarm test (weekly)": "Fire alarm test" };
 const SEED_INFO = {}; CHECK_SEED.forEach(([group, freq, name, mode, law, req, howto]) => { SEED_INFO[name] = { mode, law, req, howto: howto || [] }; });
 // Suggested checks always use the latest wording. Custom checks keep what was saved on them.
 const SCOPE = {
@@ -969,7 +971,7 @@ function Checks({ db, user, role, checks }) {
   const [nName, setNName] = useState("");
   const [nFreq, setNFreq] = useState("monthly");
   const [nMode, setNMode] = useState("self");
-  const list = useMemo(() => Object.entries(checks || {}).map(([id, c]) => ({ ...c, id, st: checkStatus(c, todayK) })), [checks, todayK]);
+  const list = useMemo(() => Object.entries(checks || {}).map(([id, c]) => { const nm = LEGACY[c.name] || c.name; return { ...c, id, name: nm, st: checkStatus(c, todayK) }; }), [checks, todayK]);
   const count = (st) => list.filter((c) => c.st.state === st || (st === "overdue" && c.st.state === "fail")).length;
   const rank = { fail: 0, overdue: 0, soon: 1, none: 2, ok: 3 };
   const fmt = (k) => k ? `${shortDay(k)} ${k.slice(0, 4)}` : "";
