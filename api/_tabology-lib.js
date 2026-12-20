@@ -29,10 +29,14 @@ export function londonDay(value) {
 function actualOf(entry) { if (entry == null) return null; if (typeof entry === "number" || typeof entry === "string") return num(entry); if (typeof entry === "object") return num(entry.actual); return null; }
 function expectedOf(entry) { if (entry && typeof entry === "object") return num(entry.expected); return null; }
 
-// Pull what we need out of a cash-up event. Field names beyond gross_sales and cash/card actual/expected are not documented, so be tolerant.
+// Pull what we need out of a cash-up event. Based on Tabology's example payload:
+// { id, type: "cashup.ran", data: { id, from, to, ran_at, ran_by, gross_sales, payments: { cash|card: { expected, actual } },
+//   closing_cash: { expected, actual, variance }, plan: { meta: { date, venue_name }, invoice: { lines }, warnings } } }
 export function parseCashup(body) {
-  const event = body.event || body.type || body.event_type || "";
+  const event = body.type || body.event || body.event_type || "";
   const d = (body.data && typeof body.data === "object" ? body.data : body.payload && typeof body.payload === "object" ? body.payload : body);
+  const plan = d.plan && typeof d.plan === "object" ? d.plan : {};
+  const meta = plan.meta && typeof plan.meta === "object" ? plan.meta : {};
   const pay = d.payments || d.payment_types || d.payment || null;
   let cash = null, card = null;
   if (pay && !Array.isArray(pay)) { cash = pay.cash; card = pay.card; }
@@ -42,6 +46,18 @@ export function parseCashup(body) {
   const cashE = expectedOf(cash), cardE = expectedOf(card);
   const expected = cashE != null || cardE != null ? (cashE || 0) + (cardE || 0) : null;
   const gross = num(d.gross_sales != null ? d.gross_sales : d.grossSales);
-  const day = londonDay(d.to) || londonDay(d.ran_at) || londonDay(d.from);
-  return { event: String(event), id: String(d.id || d.cashup_id || d.cash_up_id || `${d.to || d.ran_at || Date.now()}`), day, from: d.from || null, to: d.to || null, ranAt: d.ran_at || null, ranBy: d.ran_by || null, gross: r2(gross), cash: r2(cashA), card: r2(cardA), actual: r2(actual), expected: r2(expected), suggested: r2(actual != null ? actual : gross) };
+  const metaDay = /^\d{4}-\d{2}-\d{2}$/.test(String(meta.date || "")) ? String(meta.date) : null; // the trading date Tabology itself assigns
+  const day = metaDay || londonDay(d.to) || londonDay(d.ran_at) || londonDay(d.from);
+  const cc = d.closing_cash && typeof d.closing_cash === "object" ? d.closing_cash : null;
+  const warnings = Array.isArray(plan.warnings) ? plan.warnings.map((w) => (typeof w === "string" ? w : w && (w.message || w.text) ? String(w.message || w.text) : JSON.stringify(w))) : [];
+  const lines = Array.isArray(plan.invoice && plan.invoice.lines) ? plan.invoice.lines : [];
+  return {
+    event: String(event), id: String(d.id != null ? d.id : body.id != null ? body.id : `${d.to || d.ran_at || Date.now()}`), day,
+    from: d.from || null, to: d.to || null, ranAt: d.ran_at || null, ranBy: d.ran_by || null, venue: meta.venue_name || null,
+    gross: r2(gross), cash: r2(cashA), card: r2(cardA), actual: r2(actual), expected: r2(expected),
+    cashVar: cashA != null && cashE != null ? r2(cashA - cashE) : null, cardVar: cardA != null && cardE != null ? r2(cardA - cardE) : null,
+    variance: actual != null && expected != null ? r2(actual - expected) : null,
+    closingCash: cc ? { expected: r2(num(cc.expected)), actual: r2(num(cc.actual)), variance: r2(num(cc.variance)) } : null,
+    warnings, lines, suggested: r2(actual != null ? actual : gross),
+  };
 }

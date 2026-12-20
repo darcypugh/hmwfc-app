@@ -235,6 +235,7 @@ function Overview({ db, items, meta, bar, go }) {
   const sum = (a, b) => Object.values(tk).filter((e) => e.date >= a && e.date <= b).reduce((x, e) => x + (+e.total || 0), 0);
   const thisWeek = sum(ws, addDays(ws, 6)); const lastWeek = sum(addDays(ws, -7), addDays(ws, -1));
   const todayIn = !!tk[today];
+  const varWeek = Object.values(tk).filter((e) => e.date >= ws && e.date <= addDays(ws, 6) && e.till && e.till.variance).reduce((x, e) => x + e.till.variance, 0);
   const list = Object.entries(items).map(([id, v]) => ({ ...v, id }));
   const low = list.filter(isLow).sort((a, b) => a.name.localeCompare(b.name));
   const age = meta && meta.lastCountAt ? daysAgo(meta.lastCountAt) : null;
@@ -247,6 +248,7 @@ function Overview({ db, items, meta, bar, go }) {
         <div style={C.label}>Takings this week (Mon to Sun)</div>
         <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 44, fontWeight: 900, color: "#fff", lineHeight: 1 }}>{gbp(thisWeek)}</div>
         <div style={{ ...C.muted, marginTop: 6 }}>Last week {gbp(lastWeek)}{lastEntry ? ` · last entry ${fmtShort(lastEntry.date)}` : ""}</div>
+        {Math.abs(varWeek) >= 0.005 && <div style={{ ...C.muted, marginTop: 4, color: "#f59e0b" }}>Till variance this week: {varWeek < 0 ? "-" : "+"}{gbp(Math.abs(varWeek))}</div>}
         {!todayIn && <button style={{ ...ghost, marginTop: 10, minHeight: 42 }} onClick={() => go("Takings")}>Add today's takings</button>}
       </div>
 
