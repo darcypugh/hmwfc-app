@@ -41,21 +41,9 @@ export function Takings({ db, user, role }) {
   const weeks = [0, 1, 2, 3, 4, 5].map((i) => { const s = addDays(ws, -7 * i); return { s, t: sum(s, addDays(s, 6)), n: Object.values(data).filter((e) => e.date >= s && e.date <= addDays(s, 6)).length }; });
   const existing = data[date];
   const canEdit = (e) => e && (priv || (e.byEmail === myEmail(user) && Date.now() - (e.createdAt || 0) < WEEK));
-  const recent = Object.values(data).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+  const recent = Object.values(data).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
 
   const reset = () => { setTotal(""); setNote(""); setEditing(false); };
-  // TEMPORARY: back-fill a whole week's total (stored on the Monday)
-  const [bfWeek, setBfWeek] = useState(addDays(ws, -7));
-  const [bfTotal, setBfTotal] = useState("");
-  const bfSave = async () => {
-    const n = Number(bfTotal);
-    if (bfTotal === "" || !isFinite(n) || n < 0) return alert("Enter the week's total, for example 2450.50.");
-    const old = Object.values(data).filter((e) => e.date >= bfWeek && e.date <= addDays(bfWeek, 6));
-    if (old.length && !window.confirm(`That week already has ${old.length} entr${old.length === 1 ? "y" : "ies"} totalling ${gbp(old.reduce((a, e) => a + (Number(e.total) || 0), 0))}. The weekly total will be added on top. Carry on?`)) return;
-    if (data[bfWeek]) return alert(`${fmtDay(bfWeek)} already has an entry. Edit it below, or pick another week.`);
-    await set(ref(db, `cic/takings/${bfWeek}`), { date: bfWeek, total: Math.round(n * 100) / 100, note: "Weekly total (back-filled)", byEmail: myEmail(user), byName: whoName(user), createdAt: Date.now() });
-    setBfTotal("");
-  };
   const pick = (d) => { setDate(d); reset(); };
   const startEdit = (e) => { setDate(e.date); setTotal(String(e.total)); setNote(e.note || ""); setEditing(true); setTimeout(() => { if (topRef.current) topRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
 
@@ -97,15 +85,6 @@ export function Takings({ db, user, role }) {
           <div style={{ display: "flex", gap: 8 }}><button style={{ ...primary, flex: 1, minHeight: 46 }} onClick={() => acceptCashup(c)}>Use this figure</button><button style={{ ...ghost, minHeight: 46 }} onClick={() => dismissCashup(c)}>Dismiss</button></div>
         </div>
       ))}
-      {priv && <div style={{ ...C.card, borderColor: "#f59e0b66" }}>
-        <h3 style={C.h}>Back-fill a past week (temporary)</h3>
-        <div style={{ ...C.muted, marginBottom: 8 }}>Add one total for a whole week to get history in. It is saved against the Monday.</div>
-        <select style={inp} value={bfWeek} onChange={(e) => setBfWeek(e.target.value)}>
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52].map((i) => { const d = addDays(ws, -7 * i); return <option key={d} value={d}>Week of {fmtDay(d)}</option>; })}
-        </select>
-        <input style={{ ...inp, marginTop: 8 }} inputMode="decimal" placeholder="Week total £" value={bfTotal} onChange={(e) => setBfTotal(e.target.value)} />
-        <button style={{ ...primary, marginTop: 10, minHeight: 46, width: "100%" }} onClick={bfSave}>Save weekly total</button>
-      </div>}
       <div style={C.card} ref={topRef}>
         <h3 style={C.h}>{editing ? "Edit takings" : "Add takings"}</h3>
         <Lbl top={false}>Date</Lbl>
