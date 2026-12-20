@@ -310,6 +310,11 @@ export function Money({ db, user, role, bills }) {
   const exportCsv = () => {
     const rows = [["Date", "Type", "Party", "Category", "Reference", "Total", "VAT", "Due date", "Status", "Paid date", "Notes", "Entered by"]];
     shown.slice().reverse().forEach((e) => rows.push([e.date, e.type === "out" ? "Money out" : "Money in", e.party, e.category, e.ref || "", (+e.total).toFixed(2), e.vat != null ? (+e.vat).toFixed(2) : "", e.dueDate || "", e.status, e.paidDate || "", e.note || "", e.byName || prettyName(e.byEmail)]));
+    if (filter === "all" || filter === "in") {
+      const byM = {};
+      Object.values(takings).forEach((t) => { const m = monthOf(t.date); if (month === "all" || m === month) byM[m] = (byM[m] || 0) + (+t.total || 0); });
+      Object.keys(byM).sort().forEach((m) => rows.push([m + "-01", "Money in", "Bar takings", "Bar takings", "Monthly total", byM[m].toFixed(2), "", "", "paid", "", "Total of daily bar takings for " + m, ""]));
+    }
     const blob = new Blob([rows.map((r) => r.map(csvCell).join(",")).join("\n")], { type: "text/csv" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `CIC-ledger-${month === "all" ? "all" : month}.csv`; a.click();
   };
