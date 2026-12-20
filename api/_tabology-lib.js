@@ -18,6 +18,9 @@ const r2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
 // The day a cash up belongs to. A cash up run before 6am counts towards the previous trading day.
 export function londonDay(value) {
   if (!value) return null;
+  // "2026-12-20 23:11:19" has no timezone: Tabology already gives it in the venue's local time
+  const naive = String(value).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):\d{2}(?::\d{2})?$/);
+  if (naive) { if (+naive[2] >= 6) return naive[1]; const t = new Date(`${naive[1]}T12:00:00Z`); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 10); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return String(value);
   const d = new Date(value); if (isNaN(d)) return null;
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
@@ -46,7 +49,9 @@ export function parseCashup(body) {
   const cashE = expectedOf(cash), cardE = expectedOf(card);
   const expected = cashE != null || cardE != null ? (cashE || 0) + (cardE || 0) : null;
   const gross = num(d.gross_sales != null ? d.gross_sales : d.grossSales);
-  const metaDay = /^\d{4}-\d{2}-\d{2}$/.test(String(meta.date || "")) ? String(meta.date) : null; // the trading date Tabology itself assigns
+  const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const inv = plan.invoice && typeof plan.invoice === "object" ? plan.invoice : {};
+  const metaDay = [meta.transaction_date, inv.transaction_date, meta.date].find(isDay) || null; // the trading date Tabology itself assigns
   const day = metaDay || londonDay(d.to) || londonDay(d.ran_at) || londonDay(d.from);
   const cc = d.closing_cash && typeof d.closing_cash === "object" ? d.closing_cash : null;
   const warnings = Array.isArray(plan.warnings) ? plan.warnings.map((w) => (typeof w === "string" ? w : w && (w.message || w.text) ? String(w.message || w.text) : JSON.stringify(w))) : [];
@@ -58,6 +63,7 @@ export function parseCashup(body) {
     cashVar: cashA != null && cashE != null ? r2(cashA - cashE) : null, cardVar: cardA != null && cardE != null ? r2(cardA - cardE) : null,
     variance: actual != null && expected != null ? r2(actual - expected) : null,
     closingCash: cc ? { expected: r2(num(cc.expected)), actual: r2(num(cc.actual)), variance: r2(num(cc.variance)) } : null,
+    net: r2(num(meta.computed_subtotal)), vat: r2(num(meta.computed_total_tax)),
     warnings, lines, suggested: r2(actual != null ? actual : gross),
   };
 }

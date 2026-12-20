@@ -26,7 +26,7 @@ export function Takings({ db, user, role }) {
     if (data[c.day]) return alert(`Takings for ${fmtDay(c.day)} are already in. Dismiss this one, or edit the existing entry.`);
     if (!window.confirm(`Use ${gbp(c.suggested)} as the takings for ${fmtDay(c.day)}?`)) return;
     try {
-      await set(ref(db, `cic/takings/${c.day}`), { date: c.day, total: c.suggested, note: "From the till (Tabology cash up)", byEmail: myEmail(user), byName: `${whoName(user)} (confirmed from Tabology)`, createdAt: Date.now(), till: { gross: c.gross != null ? c.gross : null, cash: c.cash != null ? c.cash : null, card: c.card != null ? c.card : null, variance: c.variance != null ? c.variance : null } });
+      await set(ref(db, `cic/takings/${c.day}`), { date: c.day, total: c.suggested, note: "From the till (Tabology cash up)", byEmail: myEmail(user), byName: `${whoName(user)} (confirmed from Tabology)`, createdAt: Date.now(), till: { gross: c.gross != null ? c.gross : null, cash: c.cash != null ? c.cash : null, card: c.card != null ? c.card : null, variance: c.variance != null ? c.variance : null, net: c.net != null ? c.net : null, vat: c.vat != null ? c.vat : null } });
       await update(ref(db, `cic/tabology/cashups/${c.k}`), { status: "done" });
       const ws = weekStart(c.day); const logs = (await get(ref(db, "cic/baradmin/tasks/z-reading/log"))).val() || {};
       if (!Object.values(logs).some((e) => e.weekKey === ws)) await push(ref(db, "cic/baradmin/tasks/z-reading/log"), { weekKey: ws, date: c.day, note: "From the cash up", amount: c.gross != null ? c.gross : c.suggested, byName: whoName(user), byEmail: myEmail(user), at: Date.now() });
@@ -76,7 +76,7 @@ export function Takings({ db, user, role }) {
           <div style={{ ...C.label, color: "#10b981" }}>From the till (Tabology)</div>
           <div style={{ color: "#fff", fontSize: 15, fontWeight: 700 }}>{fmtDay(c.day)}</div>
           <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 34, fontWeight: 900, color: "#fff" }}>{gbp(c.suggested)}</div>
-          <div style={{ ...C.muted, marginBottom: 8 }}>{c.actual != null ? `Counted: cash ${gbp(c.cash)} + card ${gbp(c.card)}` : "Gross sales"}{c.gross != null ? ` · gross sales ${gbp(c.gross)}` : ""}{c.expected != null ? ` · expected ${gbp(c.expected)}` : ""}{c.ranBy ? ` · run by ${String(c.ranBy).includes("@") ? prettyName(c.ranBy) : c.ranBy}` : ""}</div>
+          <div style={{ ...C.muted, marginBottom: 8 }}>{c.actual != null ? `Counted: cash ${gbp(c.cash)} + card ${gbp(c.card)}` : "Gross sales"}{c.gross != null ? ` · gross sales ${gbp(c.gross)}` : ""}{c.expected != null ? ` · expected ${gbp(c.expected)}` : ""}{c.vat != null ? ` · VAT ${gbp(c.vat)}` : ""}{c.ranBy ? ` · run by ${String(c.ranBy).includes("@") ? prettyName(c.ranBy) : c.ranBy}` : ""}</div>
           {(() => { const cv = c.cashVar || 0, kv = c.cardVar || 0, tv = c.variance || 0; if (!cv && !kv && !tv) return null;
             const msg = tv ? `Till was ${gbp(Math.abs(tv))} ${tv < 0 ? "short" : "over"} overall` : `Cash was ${gbp(Math.abs(cv))} ${cv < 0 ? "short" : "over"} and card ${gbp(Math.abs(kv))} ${kv < 0 ? "short" : "over"}, so they cancel out (often a payment type keyed wrongly)`;
             return <div style={{ fontSize: 13, color: "#f59e0b", marginBottom: 8 }}>{msg}{tv && (cv || kv) ? ` (cash ${cv < 0 ? "-" : "+"}${gbp(Math.abs(cv))}, card ${kv < 0 ? "-" : "+"}${gbp(Math.abs(kv))})` : ""}.</div>; })()}

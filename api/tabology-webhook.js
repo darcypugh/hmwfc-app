@@ -47,7 +47,7 @@ export default async function handler(req, res) {
       const existing = (await db.ref(`cic/takings/${c.day}`).once("value")).val();
       if (existing) { rec.status = "clash"; }
       else {
-        await db.ref(`cic/takings/${c.day}`).set({ date: c.day, total: c.suggested, note: "From the till (Tabology cash up)", byEmail: "tabology", byName: "Tabology", createdAt: Date.now(), till: { gross: c.gross, cash: c.cash, card: c.card, variance: c.variance } });
+        await db.ref(`cic/takings/${c.day}`).set({ date: c.day, total: c.suggested, note: "From the till (Tabology cash up)", byEmail: "tabology", byName: "Tabology", createdAt: Date.now(), till: { gross: c.gross, cash: c.cash, card: c.card, variance: c.variance, net: c.net, vat: c.vat } });
         rec.status = "done";
         const ws = weekStart(c.day);
         const logs = (await db.ref("cic/baradmin/tasks/z-reading/log").once("value")).val() || {};
