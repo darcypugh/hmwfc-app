@@ -364,11 +364,11 @@ export function Money({ db, user, role, bills }) {
             <h3 style={{ ...C.h, margin: 0, flex: 1 }}>Totals for</h3>
             <select style={{ ...C.input, width: "auto", minHeight: 40, fontSize: 15 }} value={sm} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select>
           </div>
-          {[["Money out", outTot, "#ef4444", byCat("out")], ["Money in", inTot, "#10b981", byCat("in")]].map(([t, v, col, rows]) => <div key={t} style={{ marginBottom: 10 }}>
+          {[["Money out", outTot, "#ef4444", byCat("out")], ["Money in", inTot + barTot, "#10b981", barTot > 0 ? [["Bar takings", barTot], ...byCat("in")] : byCat("in")]].map(([t, v, col, rows]) => <div key={t} style={{ marginBottom: 10 }}>
             <div style={{ display: "flex", justifyContent: "space-between", color: "#fff", fontSize: 14, fontWeight: 700 }}><span>{t}</span><span style={{ color: col }}>{gbp(v)}</span></div>
             {rows.map(([c, a]) => <div key={c} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "#8899bb", padding: "2px 0 2px 10px" }}><span>{c}</span><span>{gbp(a)}</span></div>)}
           </div>)}
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#dde6f5", borderTop: "1px solid #ffffff0f", paddingTop: 8 }}><span>Bar takings</span><b>{gbp(barTot)}</b></div>
+          <div style={{ borderTop: "1px solid #ffffff0f", paddingTop: 8 }} />
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: "#fff", fontWeight: 700, paddingTop: 6 }}><span>Net for the month</span><span style={{ color: inTot + barTot - outTot >= 0 ? "#10b981" : "#ef4444" }}>{gbp(inTot + barTot - outTot)}</span></div>
         </div>
 
