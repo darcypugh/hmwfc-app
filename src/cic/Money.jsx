@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ref, set, update } from "firebase/database";
+import { ref, set, update, push, get } from "firebase/database";
 import { C, primary, ghost, danger, big, bigGhost, wrap, inp, uid, sub, gbp, todayKey, addDays, weekStart, fmtDay, fmtShort, monthLabel, whoName, prettyName, uploadFile, deleteFile } from "./ui";
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -18,7 +18,21 @@ export function Takings({ db, user, role }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const topRef = useRef(null);
+  const [cash, setCash] = useState({});
   useEffect(() => sub(db, "cic/takings", (v) => setData(v || {})), [db]);
+  useEffect(() => sub(db, "cic/tabology/cashups", (v) => setCash(v || {})), [db]);
+  const waiting = Object.entries(cash).map(([k, v]) => ({ ...v, k })).filter((c) => c.status === "pending" || c.status === "clash").sort((a, b) => (b.day || "").localeCompare(a.day || ""));
+  const acceptCashup = async (c) => {
+    if (data[c.day]) return alert(`Takings for ${fmtDay(c.day)} are already in. Dismiss this one, or edit the existing entry.`);
+    if (!window.confirm(`Use ${gbp(c.suggested)} as the takings for ${fmtDay(c.day)}?`)) return;
+    try {
+      await set(ref(db, `cic/takings/${c.day}`), { date: c.day, total: c.suggested, note: "From the till (Tabology cash up)", byEmail: myEmail(user), byName: `${whoName(user)} (confirmed from Tabology)`, createdAt: Date.now() });
+      await update(ref(db, `cic/tabology/cashups/${c.k}`), { status: "done" });
+      const ws = weekStart(c.day); const logs = (await get(ref(db, "cic/baradmin/tasks/z-reading/log"))).val() || {};
+      if (!Object.values(logs).some((e) => e.weekKey === ws)) await push(ref(db, "cic/baradmin/tasks/z-reading/log"), { weekKey: ws, date: c.day, note: "From the cash up", amount: c.gross != null ? c.gross : c.suggested, byName: whoName(user), byEmail: myEmail(user), at: Date.now() });
+    } catch (e) { alert("Could not save: " + (e && e.message ? e.message : e)); }
+  };
+  const dismissCashup = async (c) => { if (window.confirm("Dismiss this cash up without using it?")) await update(ref(db, `cic/tabology/cashups/${c.k}`), { status: "dismissed" }); };
 
   const sum = (from, to) => Object.values(data).filter((e) => e.date >= from && e.date <= to).reduce((a, e) => a + (+e.total || 0), 0);
   const ws = weekStart(today);
@@ -57,6 +71,16 @@ export function Takings({ db, user, role }) {
         <div style={{ ...C.muted, marginTop: 6 }}>Last week {gbp(lastWeek)}</div>
       </div>
 
+      {waiting.map((c) => (
+        <div key={c.k} style={{ ...C.card, borderColor: "#10b98177" }}>
+          <div style={{ ...C.label, color: "#10b981" }}>From the till (Tabology)</div>
+          <div style={{ color: "#fff", fontSize: 15, fontWeight: 700 }}>{fmtDay(c.day)}</div>
+          <div style={{ fontFamily: "Barlow Condensed, sans-serif", fontSize: 34, fontWeight: 900, color: "#fff" }}>{gbp(c.suggested)}</div>
+          <div style={{ ...C.muted, marginBottom: 8 }}>{c.actual != null ? `Counted: cash ${gbp(c.cash)} + card ${gbp(c.card)}` : "Gross sales"}{c.gross != null ? ` · gross sales ${gbp(c.gross)}` : ""}{c.expected != null ? ` · expected ${gbp(c.expected)}` : ""}{c.ranBy ? ` · run by ${c.ranBy}` : ""}</div>
+          {c.status === "clash" && <div style={{ ...C.muted, color: "#f7d9a0", marginBottom: 8 }}>Takings were already entered for this day, so this was not added automatically.</div>}
+          <div style={{ display: "flex", gap: 8 }}><button style={{ ...primary, flex: 1, minHeight: 46 }} onClick={() => acceptCashup(c)}>Use this figure</button><button style={{ ...ghost, minHeight: 46 }} onClick={() => dismissCashup(c)}>Dismiss</button></div>
+        </div>
+      ))}
       <div style={C.card} ref={topRef}>
         <h3 style={C.h}>{editing ? "Edit takings" : "Add takings"}</h3>
         <Lbl top={false}>Date</Lbl>
