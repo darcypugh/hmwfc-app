@@ -217,12 +217,54 @@ function BarAdmin({ db, user, role, data }) {
           </div>
         );
       })}
+      {role === "admin" && <RawCashups db={db} />}
       {priv && <div style={C.card}>
         <h3 style={C.h}>Add a weekly task</h3>
         <input style={inp} placeholder="e.g. Clean the beer lines" value={nName} onChange={(e) => setNName(e.target.value)} />
         <label style={{ display: "flex", gap: 10, alignItems: "center", margin: "10px 0", color: "#dde6f5", fontSize: 14 }}><input type="checkbox" checked={nAmt} onChange={(e) => setNAmt(e.target.checked)} style={{ width: 20, height: 20 }} /> Record a £ amount when signing off</label>
         <button style={big} onClick={addTask}>Add task</button>
       </div>}
+    </div>
+  );
+}
+
+// ── Raw cash-up data (admin only, to see exactly what Tabology sends) ──────
+function RawCashups({ db }) {
+  const [log, setLog] = useState(null);
+  const [open, setOpen] = useState(null);
+  useEffect(() => sub(db, "cic/tabology/log", (v) => setLog(v || {})), [db]);
+  const rows = Object.entries(log || {}).map(([k, v]) => ({ ...v, k })).sort((a, b) => b.at - a.at).slice(0, 5);
+  const copy = (txt) => { if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => alert("Copied."), () => alert(txt)); else alert(txt); };
+  return (
+    <div style={C.card}>
+      <h3 style={C.h}>Raw cash-up data</h3>
+      <div style={C.muted}>Exactly what Tabology sent for the last few cash ups. Admin only. Use it to see what the sales lines look like.</div>
+      {log === null && <div style={{ ...C.muted, marginTop: 8 }}>Loading...</div>}
+      {log && rows.length === 0 && <div style={{ ...C.muted, marginTop: 8 }}>Nothing received yet. Run a cash up (Z) on the till.</div>}
+      {rows.map((r) => {
+        const d = r.body && r.body.data ? r.body.data : r.body || {};
+        const lines = d.plan && d.plan.invoice && Array.isArray(d.plan.invoice.lines) ? d.plan.invoice.lines : [];
+        const keys = [...new Set(lines.flatMap((l) => (l && typeof l === "object" ? Object.keys(l) : [])))].slice(0, 6);
+        const txt = JSON.stringify(r.body, null, 2);
+        return (
+          <div key={r.k} style={{ borderTop: "1px solid #ffffff0f", marginTop: 10, paddingTop: 10 }}>
+            <div onClick={() => setOpen(open === r.k ? null : r.k)} style={{ display: "flex", gap: 10, cursor: "pointer", minHeight: 44, alignItems: "center" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ color: "#fff", fontSize: 14 }}>{(r.body && (r.body.type || r.body.event)) || "event"} · {new Date(r.at).toLocaleString("en-GB")}</div>
+                <div style={C.muted}>Trading day {d.plan && d.plan.meta && d.plan.meta.date ? d.plan.meta.date : "not given"} · gross sales {d.gross_sales != null ? gbp(d.gross_sales) : "not given"}</div>
+              </div>
+              <b style={{ color: lines.length ? "#10b981" : "#f59e0b", whiteSpace: "nowrap", fontSize: 13 }}>{lines.length ? `${lines.length} sales lines` : "No sales lines"}</b>
+            </div>
+            {open === r.k && <>
+              {lines.length > 0 && <div style={{ overflowX: "auto", margin: "8px 0" }}><table style={{ borderCollapse: "collapse", minWidth: "100%" }}><thead><tr>{keys.map((k) => <th key={k} style={C.th}>{k}</th>)}</tr></thead><tbody>
+                {lines.map((l, i) => <tr key={i}>{keys.map((k) => <td key={k} style={C.td}>{l && l[k] != null ? (typeof l[k] === "object" ? JSON.stringify(l[k]) : String(l[k])) : ""}</td>)}</tr>)}
+              </tbody></table></div>}
+              <pre style={{ background: "#0d0c22", color: "#dde6f5", fontSize: 11, padding: 10, borderRadius: 8, overflowX: "auto", maxHeight: 320, margin: "8px 0" }}>{txt}</pre>
+              <button style={{ ...ghost, minHeight: 40 }} onClick={() => copy(txt)}>Copy raw data</button>
+            </>}
+          </div>
+        );
+      })}
     </div>
   );
 }
